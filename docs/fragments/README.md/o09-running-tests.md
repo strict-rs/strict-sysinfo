@@ -1,8 +1,9 @@
 ### Running tests
 
-Because we're looking at system information, some tests have a better chance to succeed when there is
-a limited number of parallel running tests. To ensure they all pass, use:
+Run the workspace unit tests, integration tests and doctests for the native feature profile:
 
 ```bash
-cargo test -- --test-threads=1
+just test-all
 ```
+
+Use `CI=true just test-all` on a runner without thermal sensors. The existing sensor test checks enumeration on a sensor-equipped host.

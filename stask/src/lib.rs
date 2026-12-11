@@ -8,7 +8,6 @@ use std::process::ExitCode;
 pub mod extensions;
 
 /// Run the guarded repository-specific extension surface.
-#[must_use]
 pub fn run() -> ExitCode {
     template_stask::run_with_extensions(extensions::commands())
 }

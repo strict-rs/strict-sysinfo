@@ -1,7 +1,7 @@
 ### Benchmarks
 
-You can run the benchmarks locally with rust **nightly** by doing:
+The standalone benchmark workspace uses nightly Rust's `libtest` harness. From the repository root, run the `basic` benchmark suite with:
 
 ```bash
-> cargo bench
+cargo +nightly bench --manifest-path benches/Cargo.toml
 ```

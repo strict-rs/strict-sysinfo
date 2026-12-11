@@ -14,3 +14,30 @@ regenerate = true
 [repository]
 stage = "upgrade"
 dependency-resolution = "registry"
+
+[ecosystems.cargo.features]
+canonical-profile = "native"
+matrix-profiles = ["no-default", "default", "native", "apple-sandbox", "unknown-platform"]
+
+[[ecosystems.cargo.features.profiles]]
+name = "no-default"
+mode = "no-default"
+
+[[ecosystems.cargo.features.profiles]]
+name = "default"
+mode = "default"
+
+[[ecosystems.cargo.features.profiles]]
+name = "native"
+mode = "all-except"
+exclude = ["sysinfo/apple-app-store", "sysinfo/apple-sandbox", "sysinfo/unknown-ci"]
+
+[[ecosystems.cargo.features.profiles]]
+name = "apple-sandbox"
+mode = "all-except"
+exclude = ["sysinfo/unknown-ci"]
+
+[[ecosystems.cargo.features.profiles]]
+name = "unknown-platform"
+mode = "features"
+features = ["sysinfo/default", "sysinfo/unknown-ci"]

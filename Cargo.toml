@@ -9,6 +9,7 @@ rust-version = { workspace = true }
 exclude = ["/test-unknown"]
 keywords = ["system-information", "disk", "process", "network", "cpu"]
 edition = { workspace = true }
+autobenches = false
 
 [lib]
 name = "sysinfo"
@@ -163,6 +164,7 @@ objc2-open-directory = { workspace = true, optional = true, default-features = f
 
 [dev-dependencies]
 serde_json = { workspace = true }   # Used in documentation tests.
+strict-test-support = { workspace = true }
 bstr = { workspace = true }
 tempfile = { workspace = true }
 itertools = { workspace = true }
@@ -185,10 +187,10 @@ resolver = "3"
 # crate's main branch. The version requirement (kept in sync with the crate's own
 # version) keeps it off cargo-deny's wildcard ban; `Cargo.lock` records the
 # resolved commit, refreshed by `just update`.
-strict-test-support = { version = "0.1.1", git = "https://github.com/earthlings-dev/strict-test-support-rs.git", branch = "main"}
+strict-test-support = { version = "0.2.0", path = "../strict-standard-rs/crates/strict-test-support"}
 # Generic extension capabilities and the consumer-compiled `x` registry.
-template-core = { version = "0.4.0", git = "https://github.com/earthlings-dev/template-rs.git", branch = "main"}
-template-stask = { version = "0.4.0", git = "https://github.com/earthlings-dev/template-rs.git", branch = "main"}
+template-core = { version = "0.6.0", path = "../template-rs/crates/template-core"}
+template-stask = { version = "0.6.0", path = "../template-rs/crates/template-stask"}
 bstr = "1.13.1"
 itertools = "0.15.0"
 libc = "^0.2.191"
@@ -230,3 +232,16 @@ rust-version = "1.100"
 
 [patch."https://github.com/strict-rs/strict-sysinfo"]
 sysinfo = { path = "." }
+[patch.crates-io]
+"bpaf" = {  version = "0.10.0", path = "../strict-bpaf" }
+"lock_api" = {  version = "0.5.0", path = "../parking_lot/lock_api" }
+"logos" = {  version = "0.17.0", path = "../strict-logos" }
+"logos-codegen" = {  version = "0.17.0", path = "../strict-logos/logos-codegen" }
+"logos-derive" = {  version = "0.17.0", path = "../strict-logos/logos-derive" }
+"parking_lot" = {  version = "0.13.0", path = "../parking_lot" }
+"parking_lot_core" = {  version = "0.10.0", path = "../parking_lot/core" }
+"proc-macro2" = {  version = "1.0.107", path = "../strict-proc-macro" }
+"rowan" = {  version = "0.17.0", path = "../strict-rowan" }
+"taplo" = {  version = "0.16.0", path = "../strict-taplo/crates/taplo" }
+"thiserror" = {  version = "2.1.0", path = "../strict-thiserror" }
+"thiserror-impl" = {  version = "2.1.0", path = "../strict-thiserror/impl" }

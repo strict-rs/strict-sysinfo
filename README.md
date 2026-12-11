@@ -191,12 +191,13 @@ on the different systems.
 
 ### Running tests
 
-Because we're looking at system information, some tests have a better chance to succeed when there is
-a limited number of parallel running tests. To ensure they all pass, use:
+Run the workspace unit tests, integration tests and doctests for the native feature profile:
 
 ```bash
-cargo test -- --test-threads=1
+just test-all
 ```
+
+Use `CI=true just test-all` on a runner without thermal sensors. The existing sensor test checks enumeration on a sensor-equipped host.
 
 ### C interface
 
@@ -214,10 +215,10 @@ To build the C example, just run:
 
 ### Benchmarks
 
-You can run the benchmarks locally with rust **nightly** by doing:
+The standalone benchmark workspace uses nightly Rust's `libtest` harness. From the repository root, run the `basic` benchmark suite with:
 
 ```bash
-> cargo bench
+cargo +nightly bench --manifest-path benches/Cargo.toml
 ```
 
 ## Donations

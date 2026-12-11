@@ -2248,12 +2248,8 @@ impl Process {
             all(
                 any(target_os = "linux", target_os = "android"),
                 not(feature = "unknown-ci")
-            ) => {
-                self.inner.tasks.as_ref()
-            }
-            _ => {
-                None
-            }
+            ) => self.inner.tasks.as_ref(),
+            _ => None,
         }
     }
 
@@ -3106,23 +3102,35 @@ impl Cpu {
 #[cfg(test)]
 mod test {
     use crate::*;
+    use std::collections::HashSet;
     use std::str::FromStr;
+    use strict_test_support::{PredicateFailure, ensure_that};
 
-    // In case `Process::updated` is misused, `System::refresh_processes` might remove them
-    // so this test ensures that it doesn't happen.
+    /// The previous process identities and the refreshed system or native error.
+    type ProcessRetentionCheck =
+        Result<(), Box<PredicateFailure<Result<(HashSet<Pid>, System), Error>>>>;
+
+    /// Refreshes that retain dead processes must preserve every recorded PID.
     #[test]
-    fn check_refresh_process_update() {
-        if let Ok(mut s) = System::new_all() {
-            let total = s.processes().len() as isize;
-            s.refresh_processes(ProcessesToUpdate::All, false);
-            let new_total = s.processes().len() as isize;
-            // There should be almost no difference in the processes count.
-            assert!(
-                (new_total - total).abs() <= 5,
-                "{} <= 5",
-                (new_total - total).abs()
-            );
-        }
+    fn check_refresh_process_update() -> ProcessRetentionCheck {
+        let observation = System::new_all().map(|mut system| {
+            let previous_pids = system.processes().keys().copied().collect::<HashSet<_>>();
+            system.refresh_processes(ProcessesToUpdate::All, false);
+            (previous_pids, system)
+        });
+        ensure_that(
+            observation,
+            "refresh without removal must retain previously observed processes",
+            |observation| match observation {
+                Ok((previous_pids, system)) => previous_pids
+                    .iter()
+                    .all(|pid| system.process(*pid).is_some()),
+                Err(Error::Unsupported) => true,
+                Err(Error::Io(_) | Error::Other(_)) => false,
+            },
+        )
+        .map(drop)
+        .map_err(Box::new)
     }
 
     #[test]

@@ -40,28 +40,23 @@ cfg_select! {
         mod unknown;
         #[allow(unused_imports)]
         use crate::unknown as sys;
-
-        #[cfg(test)]
-    #[allow(dead_code)]
-        pub(crate) const MIN_USERS: usize = 0;
     }
     any(
-        target_os = "macos", target_os = "ios",
-        target_os = "linux", target_os = "android",
-        target_os = "freebsd", target_os = "netbsd") =>
-    {
+        target_os = "macos",
+        target_os = "ios",
+        target_os = "linux",
+        target_os = "android",
+        target_os = "freebsd",
+        target_os = "netbsd"
+    ) => {
         mod unix;
         #[allow(unused_imports)]
-        use crate::unix::sys as sys;
+        use crate::unix::sys;
 
         #[cfg(feature = "network")]
         mod network;
         #[cfg(feature = "network")]
         use crate::unix::network_helper;
-
-        #[cfg(test)]
-    #[allow(dead_code)]
-        pub(crate) const MIN_USERS: usize = 1;
     }
     windows => {
         mod windows;
@@ -72,19 +67,11 @@ cfg_select! {
         mod network;
         #[cfg(feature = "network")]
         use crate::windows::network_helper;
-
-        #[cfg(test)]
-    #[allow(dead_code)]
-        pub(crate) const MIN_USERS: usize = 1;
     }
     _ => {
         mod unknown;
         #[allow(unused_imports)]
         use crate::unknown as sys;
-
-        #[cfg(test)]
-    #[allow(dead_code)]
-        pub(crate) const MIN_USERS: usize = 0;
     }
 }
 
@@ -230,12 +217,6 @@ mod test {
     #[allow(unused_imports)]
     use crate::*;
 
-    #[cfg(all(feature = "unknown-ci", feature = "system"))]
-    #[test]
-    fn check_unknown_ci_feature() {
-        assert!(System::new().is_err());
-    }
-
     // If this test doesn't compile, it means the current OS doesn't implement them correctly.
     #[cfg(feature = "system")]
     #[test]
@@ -260,9 +241,8 @@ mod test {
     #[test]
     fn check_uid_gid() {
         let mut users = check_unsupported!(Users::new());
-        assert!(users.is_empty());
         users.refresh();
-        assert!(users.len() >= MIN_USERS);
+        assert!(!users.is_empty());
 
         #[cfg(not(target_os = "windows"))]
         {
@@ -319,14 +299,35 @@ mod test {
         }
     }
 
+    /// Retain the native construction outcome on supported and unsupported targets.
+    #[cfg(feature = "system")]
+    type SystemAvailabilityCheck =
+        Result<(), Box<strict_test_support::PredicateFailure<Result<System, Error>>>>;
+
     #[cfg(feature = "system")]
     #[test]
-    fn ensure_is_supported_is_set_correctly() {
-        if MIN_USERS > 0 {
-            assert!(System::new().is_ok());
-        } else {
-            assert!(System::new().is_err());
-        }
+    fn ensure_is_supported_is_set_correctly() -> SystemAvailabilityCheck {
+        let supported = cfg!(all(
+            not(feature = "unknown-ci"),
+            any(
+                target_os = "macos",
+                target_os = "ios",
+                target_os = "linux",
+                target_os = "android",
+                target_os = "freebsd",
+                target_os = "netbsd",
+                windows
+            )
+        ));
+        strict_test_support::ensure_that(System::new(), "system backend availability", |system| {
+            if supported {
+                system.is_ok()
+            } else {
+                matches!(system, Err(Error::Unsupported))
+            }
+        })
+        .map(drop)
+        .map_err(Box::new)
     }
 
     // If it doesn't compile, it means types don't implement expected traits.

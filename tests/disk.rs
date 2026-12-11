@@ -8,6 +8,7 @@ use std::path::{Path, PathBuf};
 use std::thread::sleep;
 
 use itertools::Itertools;
+use strict_test_support::{PredicateFailure, ensure_that};
 use sysinfo::{DiskKind, DiskRefreshKind, Disks, Error};
 
 fn should_skip() -> bool {
@@ -40,17 +41,16 @@ fn test_disks() {
     assert!(!disks.is_empty());
 }
 
+/// The requested fields and the complete enumeration or refresh result.
+type DiskRefreshCheck = Result<(), PredicateFailure<(DiskRefreshKind, Result<Disks, Error>)>>;
+
 #[test]
-fn test_disk_refresh_kind() {
-    if should_skip() {
-        return;
+fn test_disk_refresh_kind() -> DiskRefreshCheck {
+    if should_skip() || std::env::var("FREEBSD_CI").is_ok() {
+        return Ok(());
     }
 
-    if std::env::var("FREEBSD_CI").is_ok() {
-        return;
-    }
-
-    for fs in [
+    for setters in [
         DiskRefreshKind::with_kind,
         DiskRefreshKind::without_kind,
         DiskRefreshKind::with_storage,
@@ -61,100 +61,74 @@ fn test_disk_refresh_kind() {
     .iter()
     .powerset()
     {
-        let mut refreshes = DiskRefreshKind::nothing();
-        for f in fs {
-            refreshes = f(refreshes);
-        }
+        let refreshes = setters
+            .into_iter()
+            .fold(DiskRefreshKind::nothing(), |kind, set| set(kind));
+        verify_disk_refresh(
+            refreshes,
+            Disks::new_with_refreshed_list_specifics(refreshes),
+            "initial disk enumeration",
+        )?;
+        let refreshed = Disks::new_with_refreshed_list_specifics(DiskRefreshKind::nothing()).map(
+            |mut disks| {
+                disks.refresh_specifics(false, refreshes);
+                disks
+            },
+        );
+        verify_disk_refresh(refreshes, refreshed, "incremental disk refresh")?;
+    }
+    Ok(())
+}
 
-        let assertions = |name: &'static str, disks: &Disks| {
-            if refreshes.kind() {
-                // This would ideally assert that *all* are refreshed, but we settle for a weaker
-                // assertion because failures can't be distinguished from "not refreshed" values.
-                #[cfg(not(any(
-                    target_os = "freebsd",
-                    target_os = "netbsd",
-                    target_os = "windows"
-                )))]
-                assert!(
-                    disks
-                        .iter()
-                        .any(|disk| disk.kind() != DiskKind::Unknown(-1)),
-                    "{name}: disk.kind should be refreshed"
-                );
+/// Check enumeration-derived classification and fields controlled by refresh selection.
+fn verify_disk_refresh(
+    refreshes: DiskRefreshKind,
+    disks: Result<Disks, Error>,
+    context: &'static str,
+) -> DiskRefreshCheck {
+    ensure_that((refreshes, disks), context, |(refreshes, disks)| {
+        let Ok(disks) = disks else { return false };
+        let linux_backend = cfg!(any(target_os = "linux", target_os = "android"));
+        let kinds_match = disks.iter().all(|disk| {
+            let network_mount = linux_backend
+                && ["cifs", "nfs", "nfs4"]
+                    .into_iter()
+                    .any(|file_system| disk.file_system() == file_system);
+            if network_mount {
+                cfg!(feature = "linux-netdevs") && disk.kind() == DiskKind::Network
+            } else if refreshes.kind() {
+                !linux_backend || disk.kind() != DiskKind::Network
             } else {
-                assert!(
-                    disks
-                        .iter()
-                        .all(|disk| disk.kind() == DiskKind::Unknown(-1)),
-                    "{name}: disk.kind should not be refreshed"
-                );
+                disk.kind() == DiskKind::Unknown(-1)
             }
-
-            if refreshes.storage() {
-                // CI can fail for netbsd so ignoring it for now...
-                if std::env::var("NETBSD_CI").is_err() {
-                    // These would ideally assert that *all* are refreshed, but we settle for a
-                    // weaker assertion because failures can't be distinguished from "not refreshed"
-                    // values.
-                    assert!(
-                        disks
-                            .iter()
-                            .any(|disk| disk.available_space() != Default::default()),
-                        "{name}: disk.available_space should be refreshed"
-                    );
-                    assert!(
-                        disks
-                            .iter()
-                            .any(|disk| disk.total_space() != Default::default()),
-                        "{name}: disk.total_space should be refreshed"
-                    );
-                }
-                // We can't assert anything about booleans, since false is indistinguishable from
-                // not-refreshed
-            } else {
-                assert!(
-                    disks
-                        .iter()
-                        .all(|disk| disk.available_space() == Default::default()),
-                    "{name}: disk.available_space should not be refreshed"
-                );
-                assert!(
-                    disks
-                        .iter()
-                        .all(|disk| disk.total_space() == Default::default()),
-                    "{name}: disk.total_space should not be refreshed"
-                );
-            }
-
-            if refreshes.io_usage() {
-                // CI can fail for netbsd so ignoring it for now...
-                if std::env::var("NETBSD_CI").is_err() {
-                    // This would ideally assert that *all* are refreshed, but we settle for a
-                    //  weaker assertion because failures can't be distinguished from "not
-                    // refreshed" values.
-                    assert!(
-                        disks.iter().any(|disk| disk.usage() != Default::default()),
-                        "{name}: disk.usage should be refreshed"
-                    );
-                }
-            } else {
-                assert!(
-                    disks.iter().all(|disk| disk.usage() == Default::default()),
-                    "{name}: disk.usage should not be refreshed"
-                );
-            }
+        });
+        // Native kind probes can be unavailable on these targets.
+        let can_probe_kind = !cfg!(any(target_os = "freebsd", target_os = "netbsd", windows));
+        let has_probed_kind = disks
+            .iter()
+            .any(|disk| !matches!(disk.kind(), DiskKind::Unknown(-1) | DiskKind::Network));
+        let check_native_stats = std::env::var("NETBSD_CI").is_err();
+        let storage_matches = if refreshes.storage() {
+            !check_native_stats
+                || (disks.iter().any(|disk| disk.available_space() != 0)
+                    && disks.iter().any(|disk| disk.total_space() != 0))
+        } else {
+            disks
+                .iter()
+                .all(|disk| disk.available_space() == 0 && disk.total_space() == 0)
+        };
+        let usage_matches = if refreshes.io_usage() {
+            !check_native_stats || disks.iter().any(|disk| disk.usage() != Default::default())
+        } else {
+            disks.iter().all(|disk| disk.usage() == Default::default())
         };
 
-        // load and refresh with the desired details should work
-        let disks = Disks::new_with_refreshed_list_specifics(refreshes).unwrap();
-        assertions("full", &disks);
-
-        // load with minimal `DiskRefreshKind`, then refresh for added detail should also work!
-        let mut disks =
-            Disks::new_with_refreshed_list_specifics(DiskRefreshKind::nothing()).unwrap();
-        disks.refresh_specifics(false, refreshes);
-        assertions("incremental", &disks);
-    }
+        kinds_match
+            && (!refreshes.kind() || !can_probe_kind || has_probed_kind)
+            && storage_matches
+            && usage_matches
+    })
+    .map(drop)
 }
 
 #[test]

@@ -7,7 +7,15 @@ mod ffi;
 mod utils;
 
 cfg_select! {
-    all(target_os = "macos", any(feature = "disk", feature = "system", feature = "component", feature = "network")) => {
+    all(
+        target_os = "macos",
+        any(
+            feature = "disk",
+            feature = "system",
+            feature = "component",
+            feature = "network"
+        )
+    ) => {
         pub(crate) mod macos;
         pub(crate) use self::macos as inner;
     }
@@ -77,12 +85,12 @@ cfg_select! {
         #[cfg(target_os = "ios")]
         pub use crate::sys::app_store::users;
 
-        pub(crate) use crate::unix::groups::{get_groups, new_groups};
-        #[cfg(target_os = "macos")]
-        pub(crate) use crate::unix::users::UserInner;
         #[cfg(target_os = "ios")]
         pub(crate) use self::users::UserInner;
         pub(crate) use self::users::{get_users, new_users};
+        pub(crate) use crate::unix::groups::{get_groups, new_groups};
+        #[cfg(target_os = "macos")]
+        pub(crate) use crate::unix::users::UserInner;
     }
     _ => {}
 }

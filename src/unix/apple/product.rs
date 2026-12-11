@@ -36,11 +36,13 @@ impl ProductInner {
         cfg_select! {
             all(target_os = "macos", not(feature = "apple-sandbox")) => {
                 use objc2_io_kit::kIOPlatformSerialNumberKey;
-                match get_io_platform_property(
-                    unsafe { std::str::from_utf8_unchecked(kIOPlatformSerialNumberKey.to_bytes()) },
-                ) {
+                match get_io_platform_property(unsafe {
+                    std::str::from_utf8_unchecked(kIOPlatformSerialNumberKey.to_bytes())
+                }) {
                     Some(info) => Ok(info),
-                    None => Err(Error::Other("failed to retrieve product serial number".into())),
+                    None => Err(Error::Other(
+                        "failed to retrieve product serial number".into(),
+                    )),
                 }
             }
             _ => Err(Error::Unsupported),
@@ -55,9 +57,9 @@ impl ProductInner {
         cfg_select! {
             all(target_os = "macos", not(feature = "apple-sandbox")) => {
                 use objc2_io_kit::kIOPlatformUUIDKey;
-                match get_io_platform_property(
-                    unsafe { std::str::from_utf8_unchecked(kIOPlatformUUIDKey.to_bytes()) }
-                ) {
+                match get_io_platform_property(unsafe {
+                    std::str::from_utf8_unchecked(kIOPlatformUUIDKey.to_bytes())
+                }) {
                     Some(info) => Ok(info),
                     None => Err(Error::Other("failed to retrieve product uuid".into())),
                 }
