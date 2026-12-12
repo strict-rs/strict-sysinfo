@@ -8,7 +8,6 @@ use std::path::{Path, PathBuf};
 use std::thread::sleep;
 
 use itertools::Itertools;
-use strict_test_support::{PredicateFailure, ensure_that};
 use sysinfo::{DiskKind, DiskRefreshKind, Disks, Error};
 
 fn should_skip() -> bool {
@@ -41,11 +40,26 @@ fn test_disks() {
     assert!(!disks.is_empty());
 }
 
-/// The requested fields and the complete enumeration or refresh result.
-type DiskRefreshCheck = Result<(), PredicateFailure<(DiskRefreshKind, Result<Disks, Error>)>>;
+/// A disk refresh whose result did not match the requested fields.
+#[derive(Debug)]
+struct DiskRefreshFailure {
+    context: &'static str,
+    refreshes: DiskRefreshKind,
+    disks: Result<Disks, Error>,
+}
+
+impl std::fmt::Display for DiskRefreshFailure {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(
+            f,
+            "{} with {:?} yielded {:?}",
+            self.context, self.refreshes, self.disks
+        )
+    }
+}
 
 #[test]
-fn test_disk_refresh_kind() -> DiskRefreshCheck {
+fn test_disk_refresh_kind() -> Result<(), DiskRefreshFailure> {
     if should_skip() || std::env::var("FREEBSD_CI").is_ok() {
         return Ok(());
     }
@@ -85,9 +99,8 @@ fn verify_disk_refresh(
     refreshes: DiskRefreshKind,
     disks: Result<Disks, Error>,
     context: &'static str,
-) -> DiskRefreshCheck {
-    ensure_that((refreshes, disks), context, |(refreshes, disks)| {
-        let Ok(disks) = disks else { return false };
+) -> Result<(), DiskRefreshFailure> {
+    let matches_request = disks.as_ref().is_ok_and(|disks| {
         let linux_backend = cfg!(any(target_os = "linux", target_os = "android"));
         let kinds_match = disks.iter().all(|disk| {
             let network_mount = linux_backend
@@ -127,8 +140,16 @@ fn verify_disk_refresh(
             && (!refreshes.kind() || !can_probe_kind || has_probed_kind)
             && storage_matches
             && usage_matches
-    })
-    .map(drop)
+    });
+    if matches_request {
+        Ok(())
+    } else {
+        Err(DiskRefreshFailure {
+            context,
+            refreshes,
+            disks,
+        })
+    }
 }
 
 #[test]

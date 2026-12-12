@@ -301,8 +301,7 @@ mod test {
 
     /// Retain the native construction outcome on supported and unsupported targets.
     #[cfg(feature = "system")]
-    type SystemAvailabilityCheck =
-        Result<(), Box<strict_test_support::PredicateFailure<Result<System, Error>>>>;
+    type SystemAvailabilityCheck = Result<(), Box<(bool, Result<System, Error>)>>;
 
     #[cfg(feature = "system")]
     #[test]
@@ -319,15 +318,15 @@ mod test {
                 windows
             )
         ));
-        strict_test_support::ensure_that(System::new(), "system backend availability", |system| {
-            if supported {
-                system.is_ok()
-            } else {
-                matches!(system, Err(Error::Unsupported))
-            }
-        })
-        .map(drop)
-        .map_err(Box::new)
+        let system = System::new();
+        if matches!(
+            (&system, supported),
+            (Ok(_), true) | (Err(Error::Unsupported), false)
+        ) {
+            Ok(())
+        } else {
+            Err(Box::new((supported, system)))
+        }
     }
 
     // If it doesn't compile, it means types don't implement expected traits.

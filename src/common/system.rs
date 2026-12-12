@@ -3104,11 +3104,9 @@ mod test {
     use crate::*;
     use std::collections::HashSet;
     use std::str::FromStr;
-    use strict_test_support::{PredicateFailure, ensure_that};
 
     /// The previous process identities and the refreshed system or native error.
-    type ProcessRetentionCheck =
-        Result<(), Box<PredicateFailure<Result<(HashSet<Pid>, System), Error>>>>;
+    type ProcessRetentionCheck = Result<(), Box<Result<(HashSet<Pid>, System), Error>>>;
 
     /// Refreshes that retain dead processes must preserve every recorded PID.
     #[test]
@@ -3118,19 +3116,17 @@ mod test {
             system.refresh_processes(ProcessesToUpdate::All, false);
             (previous_pids, system)
         });
-        ensure_that(
-            observation,
-            "refresh without removal must retain previously observed processes",
-            |observation| match observation {
-                Ok((previous_pids, system)) => previous_pids
+        match &observation {
+            Ok((previous_pids, system))
+                if previous_pids
                     .iter()
-                    .all(|pid| system.process(*pid).is_some()),
-                Err(Error::Unsupported) => true,
-                Err(Error::Io(_) | Error::Other(_)) => false,
-            },
-        )
-        .map(drop)
-        .map_err(Box::new)
+                    .all(|pid| system.process(*pid).is_some()) =>
+            {
+                Ok(())
+            }
+            Err(Error::Unsupported) => Ok(()),
+            Ok(_) | Err(Error::Io(_) | Error::Other(_)) => Err(Box::new(observation)),
+        }
     }
 
     #[test]
