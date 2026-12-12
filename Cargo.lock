@@ -328,7 +328,7 @@ dependencies = [
 
 [[package]]
 name = "sysinfo"
-version = "0.40.3"
+version = "0.40.6"
 dependencies = [
  "bstr",
  "itertools",
