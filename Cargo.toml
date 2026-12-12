@@ -1,14 +1,15 @@
 [package]
 name = "sysinfo"
-version = "0.40.3"
-authors = ["Guillaume Gomez <guillaume1.gomez@gmail.com>"]
+version = { workspace = true }
+authors = { workspace = true }
 description = "Library to get system information such as processes, CPUs, disks, components and networks"
-repository = "https://github.com/GuillaumeGomez/sysinfo"
-license = "MIT"
-rust-version = "1.95"
+repository = { workspace = true }
+license = { workspace = true }
+rust-version = { workspace = true }
 exclude = ["/test-unknown"]
 keywords = ["system-information", "disk", "process", "network", "cpu"]
-edition = "2024"
+edition = { workspace = true }
+autobenches = false
 
 [lib]
 name = "sysinfo"
@@ -140,33 +141,60 @@ cargo-args = ["-Zbuild-std"]
 rustdoc-args = ["--generate-link-to-definition"]
 
 [dependencies]
-memchr = { version = "2.5", optional = true }
-rayon = { version = "^1.8", optional = true }
-serde = { version = "^1.0.190", optional = true, features = ["derive"] }
+memchr = { workspace = true, optional = true }
+rayon = { workspace = true, optional = true }
+serde = { workspace = true, optional = true }
 
 [target.'cfg(windows)'.dependencies]
-ntapi = { version = "0.4", optional = true }
-# Support a range of versions in order to avoid duplication of this crate. Make sure to test all
-# versions when bumping to a new release, and only increase the minimum when absolutely necessary.
-windows = { version = ">=0.62, <0.63", optional = true }
+ntapi = { workspace = true, optional = true }
+windows = { workspace = true, optional = true }
 
 [target.'cfg(not(any(target_os = "unknown", target_arch = "wasm32")))'.dependencies]
-libc = "^0.2.173"
+libc = { workspace = true }
 
 [target.'cfg(any(target_os = "macos", target_os = "ios"))'.dependencies]
-objc2-core-foundation = { version = "0.3.2", optional = true, default-features = false, features = [
-    "std",
-] }
-objc2-io-kit = { version = "0.3.2", optional = true, default-features = false, features = [
-    "std",
-    "libc",
-] }
+objc2-core-foundation = { workspace = true, optional = true, default-features = false }
+objc2-io-kit = { workspace = true, optional = true, default-features = false }
 
 # OpenDirectory framework is macOS-only; binding it on iOS triggers a linker
 # error (`framework 'OpenDirectory' not found`) because the framework does not
 # ship on iOS.
 [target.'cfg(target_os = "macos")'.dependencies]
-objc2-open-directory = { version = "0.3.2", optional = true, default-features = false, features = [
+objc2-open-directory = { workspace = true, optional = true, default-features = false }
+
+[dev-dependencies]
+serde_json = { workspace = true }   # Used in documentation tests.
+bstr = { workspace = true }
+tempfile = { workspace = true }
+itertools = { workspace = true }
+
+[target.'cfg(windows)'.dev-dependencies]
+windows = { workspace = true, features = ["Win32_System_Diagnostics_ProcessSnapshotting"] }
+
+[[example]]
+name = "simple"
+path = "examples/simple.rs"
+required-features = ["default"]
+doc-scrape-examples = true
+
+[workspace]
+members = ["./"]
+resolver = "3"
+
+[workspace.dependencies]
+bstr = "1.14.0"
+itertools = "0.15.0"
+libc = "^0.2.191"
+memchr = { version = "2.8"}
+ntapi = { version = "0.4"}
+objc2-core-foundation = { version = "0.3.2", default-features = false, features = [
+    "std",
+] }
+objc2-io-kit = { version = "0.3.2", default-features = false, features = [
+    "std",
+    "libc",
+] }
+objc2-open-directory = { version = "0.3.2", default-features = false, features = [
     "objc2-core-foundation",
     "std",
     "CFODNode", 
@@ -176,18 +204,25 @@ objc2-open-directory = { version = "0.3.2", optional = true, default-features = 
     "CFOpenDirectory",
     "CFOpenDirectoryConstants",
 ] }
+rayon = { version = "^1.12"}
+serde = { version = "^1.0.230", features = ["derive"] }
+serde_json = "1"
+tempfile = "3.27"
+# Keep the supported version range so consumers can share one Windows dependency.
+windows = { version = "0.101.0"}
 
-[dev-dependencies]
-serde_json = "1.0"   # Used in documentation tests.
-bstr = "1.9.0"
-tempfile = "3.9"
-itertools = "0.14.0"
+[workspace.package]
+authors = ["Guillaume Gomez <guillaume1.gomez@gmail.com>"]
+license = "MIT"
+repository = "https://github.com/strict-rs/strict-sysinfo"
+version = "0.40.3"
+edition = "2024"
+rust-version = "1.100"
 
-[target.'cfg(windows)'.dev-dependencies]
-windows = { version = ">=0.62, <0.63", features = ["Win32_System_Diagnostics_ProcessSnapshotting"] }
+[patch."https://github.com/strict-rs/strict-sysinfo"]
+sysinfo = { path = "." }
+[patch.crates-io]
+sysinfo = { path = "." }
 
-[[example]]
-name = "simple"
-path = "examples/simple.rs"
-required-features = ["default"]
-doc-scrape-examples = true
+[patch."https://github.com/strict-rs/strict-sysinfo.git"]
+sysinfo = { path = "." }

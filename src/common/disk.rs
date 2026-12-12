@@ -25,6 +25,8 @@ pub struct Disk {
 impl Disk {
     /// Returns the kind of disk.
     ///
+    /// Linux identifies CIFS and NFS mounts from the mount table when enumerating disks.
+    ///
     /// ```no_run
     /// use sysinfo::Disks;
     ///
@@ -391,7 +393,7 @@ impl fmt::Display for DiskKind {
 
 /// Used to determine what you want to refresh specifically on the [`Disk`] type.
 ///
-/// * `kind` is about refreshing the [`Disk::kind`] information.
+/// * `kind` controls probing for [`Disk::kind`] information beyond the kind identified during enumeration.
 /// * `storage` is about refreshing the [`Disk::available_space`] and [`Disk::total_space`] information.
 /// * `io_usage` is about refreshing the [`Disk::usage`] information.
 ///

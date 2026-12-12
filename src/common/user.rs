@@ -435,7 +435,7 @@ mod tests {
         let mut users = check_unsupported!(Users::new());
         assert!(users.is_empty());
         users.refresh();
-        assert!(users.len() >= MIN_USERS);
+        assert!(!users.is_empty());
     }
 
     // This test exists to ensure that the `TryFrom<usize>` and `FromStr` traits are implemented

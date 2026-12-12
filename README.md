@@ -1,3 +1,5 @@
+<!-- Do not edit; generated file. -->
+
 # sysinfo [![][img_crates]][crates] [![][img_doc]][doc]
 
 `sysinfo` is a crate used to get a system's information.
@@ -17,7 +19,7 @@ It currently supports the following OSes (alphabetically sorted):
 
 You can still compile and use `sysinfo` on non-supported OSes, it'll simply do nothing.
 
-The minimum-supported version of `rustc` is **1.95**.
+The minimum supported version of `rustc` is `1.100`.
 
 ## Usage
 
@@ -189,12 +191,13 @@ on the different systems.
 
 ### Running tests
 
-Because we're looking at system information, some tests have a better chance to succeed when there is
-a limited number of parallel running tests. To ensure they all pass, use:
+Run the workspace unit tests, integration tests and doctests for the native feature profile:
 
 ```bash
-cargo test -- --test-threads=1
+just test-all
 ```
+
+Use `CI=true just test-all` on a runner without thermal sensors. The existing sensor test checks enumeration on a sensor-equipped host.
 
 ### C interface
 
@@ -212,10 +215,10 @@ To build the C example, just run:
 
 ### Benchmarks
 
-You can run the benchmarks locally with rust **nightly** by doing:
+The standalone benchmark workspace uses nightly Rust's `libtest` harness. From the repository root, run the `basic` benchmark suite with:
 
 ```bash
-> cargo bench
+cargo +nightly bench --manifest-path benches/Cargo.toml
 ```
 
 ## Donations

@@ -4,6 +4,13 @@
 
 extern crate test;
 
+#[cfg(any(
+    feature = "component",
+    feature = "disk",
+    feature = "network",
+    feature = "system",
+    feature = "user"
+))]
 use std::hint::black_box;
 
 #[cfg(feature = "system")]
@@ -73,6 +80,7 @@ fn bench_refresh_process(b: &mut test::Bencher) {
     });
 }
 
+#[cfg(feature = "disk")]
 #[bench]
 fn bench_refresh_disk(b: &mut test::Bencher) {
     let Ok(mut disks) = sysinfo::Disks::new_with_refreshed_list() else {
@@ -85,6 +93,7 @@ fn bench_refresh_disk(b: &mut test::Bencher) {
     });
 }
 
+#[cfg(feature = "disk")]
 #[bench]
 fn bench_refresh_disks(b: &mut test::Bencher) {
     let Ok(mut disks) = sysinfo::Disks::new_with_refreshed_list() else {
@@ -145,6 +154,7 @@ fn bench_refresh_components(b: &mut test::Bencher) {
     });
 }
 
+#[cfg(feature = "user")]
 #[bench]
 fn bench_refresh_users_list(b: &mut test::Bencher) {
     let Ok(mut users) = sysinfo::Users::new_with_refreshed_list() else {
