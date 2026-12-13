@@ -160,7 +160,6 @@ use sysinfo::", stringify!($imports), r";
         CGroupLimits,
         Cpu,
         CpuRefreshKind,
-        DiskUsage,
         KillError,
         LoadAvg,
         MemoryRefreshKind,
@@ -177,6 +176,9 @@ use sysinfo::", stringify!($imports), r";
         ThreadKind,
         UpdateKind,
     );
+
+    #[cfg(not(any(feature = "system", feature = "disk")))]
+    compile_fail_import!(no_disk_usage => DiskUsage);
 
     #[cfg(not(feature = "disk"))]
     compile_fail_import!(
@@ -339,47 +341,47 @@ mod test {
     ))]
     #[test]
     fn test_send_and_sync() {
-        #[allow(dead_code)]
-        trait HasSendAndSync: Send + Sync {}
+        // A tuple is Send + Sync exactly when each of its members is.
+        fn require_send_sync<T: Send + Sync>() {}
 
-        // Structs
-        impl HasSendAndSync for CGroupLimits {}
-        impl HasSendAndSync for Component {}
-        impl HasSendAndSync for Components {}
-        impl HasSendAndSync for Cpu {}
-        impl HasSendAndSync for CpuRefreshKind {}
-        impl HasSendAndSync for Disk {}
-        impl HasSendAndSync for Disks {}
-        impl HasSendAndSync for DiskRefreshKind {}
-        impl HasSendAndSync for DiskUsage {}
-        impl HasSendAndSync for Gid {}
-        impl HasSendAndSync for Group {}
-        impl HasSendAndSync for Groups {}
-        impl HasSendAndSync for IpNetwork {}
-        impl HasSendAndSync for LoadAvg {}
-        impl HasSendAndSync for MacAddr {}
-        impl HasSendAndSync for MemoryRefreshKind {}
-        impl HasSendAndSync for NetworkData {}
-        impl HasSendAndSync for Networks {}
-        impl HasSendAndSync for Pid {}
-        impl HasSendAndSync for Process {}
-        impl HasSendAndSync for ProcessRefreshKind {}
-        impl HasSendAndSync for Product {}
-        impl HasSendAndSync for RefreshKind {}
-        impl HasSendAndSync for System {}
-        impl HasSendAndSync for Uid {}
-        impl HasSendAndSync for User {}
-        impl HasSendAndSync for Users {}
-
-        // Enums
-        impl HasSendAndSync for DiskKind {}
-        impl HasSendAndSync for IpNetworkFromStrError {}
-        impl HasSendAndSync for KillError {}
-        impl HasSendAndSync for MacAddrFromStrError {}
-        impl HasSendAndSync for ProcessStatus {}
-        impl HasSendAndSync for ProcessesToUpdate<'_> {}
-        impl HasSendAndSync for Signal {}
-        impl HasSendAndSync for ThreadKind {}
-        impl HasSendAndSync for UpdateKind {}
+        #[cfg(feature = "component")]
+        require_send_sync::<(Component, Components)>();
+        #[cfg(feature = "disk")]
+        require_send_sync::<(Disk, Disks, DiskKind, DiskRefreshKind)>();
+        #[cfg(any(feature = "disk", feature = "system"))]
+        require_send_sync::<DiskUsage>();
+        #[cfg(feature = "network")]
+        require_send_sync::<(
+            IpNetwork,
+            IpNetworkFromStrError,
+            MacAddr,
+            MacAddrFromStrError,
+            NetworkData,
+            Networks,
+        )>();
+        #[cfg(feature = "system")]
+        require_send_sync::<(
+            CGroupLimits,
+            Cpu,
+            CpuRefreshKind,
+            KillError,
+            LoadAvg,
+            MemoryRefreshKind,
+            Pid,
+            Process,
+            ProcessesToUpdate<'_>,
+            ProcessRefreshKind,
+            ProcessStatus,
+            Product,
+            RefreshKind,
+            Signal,
+            System,
+            ThreadKind,
+            UpdateKind,
+        )>();
+        #[cfg(any(feature = "user", feature = "system"))]
+        require_send_sync::<(Gid, Uid)>();
+        #[cfg(feature = "user")]
+        require_send_sync::<(Group, Groups, User, Users)>();
     }
 }

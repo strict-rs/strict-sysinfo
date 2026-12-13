@@ -172,3 +172,4 @@ type-complexity-threshold        = 160
 unnecessary-box-size             = 128
 vec-box-size-threshold           = 4096
 verbose-bit-mask-threshold       = 1
+allowed-duplicate-crates = ["windows-link", "windows-sys"]

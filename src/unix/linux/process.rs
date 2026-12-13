@@ -400,8 +400,8 @@ mod gpu {
     use super::*;
     use std::mem::MaybeUninit;
 
-    const DRM_MAJOR: u32 = 226; // `/dev/dri/*`
-    const ACCEL_MAJOR: u32 = 261; // `/dev/accel/*`
+    const DRM_MAJOR: i64 = 226; // `/dev/dri/*`
+    const ACCEL_MAJOR: i64 = 261; // `/dev/accel/*`
 
     // It's possible, using the `unshare` function, to make a thread not use the same `fd` table
     // as its parent process. So returns `true` if both `pid` share the same fd table.
@@ -463,28 +463,29 @@ mod gpu {
         }
     }
 
+    /// Only DRM and accelerator character devices carry GPU usage. On 32-bit Android,
+    /// `stat.st_rdev` is wider than `dev_t`, and `major` returns a signed integer.
+    fn is_gpu_node(mode: u64, device: impl TryInto<libc::dev_t>) -> bool {
+        (mode & u64::from(libc::S_IFMT)) == u64::from(libc::S_IFCHR)
+            && device.try_into().is_ok_and(|device| {
+                matches!(i64::from(libc::major(device)), DRM_MAJOR | ACCEL_MAJOR)
+            })
+    }
+
     #[inline(always)]
-    #[allow(clippy::unnecessary_cast)]
     fn is_gpu_device(
         dir: &Dir,
         file_name: &[libc::c_char],
-        stat: &mut MaybeUninit<libc::statx>,
+        stat: &mut MaybeUninit<libc::stat>,
     ) -> bool {
         unsafe {
-            if libc::statx(
-                dir.dir_fd,
-                file_name.as_ptr(),
-                libc::AT_STATX_DONT_SYNC | libc::AT_NO_AUTOMOUNT,
-                libc::STATX_TYPE,
-                stat.as_mut_ptr(),
-            ) != 0
-            {
+            // Flags must be 0 so that we inspect the target of the `/proc/<pid>/fd` symlink.
+            if libc::fstatat(dir.dir_fd, file_name.as_ptr(), stat.as_mut_ptr(), 0) != 0 {
                 return false;
             }
 
             let stat = stat.assume_init_ref();
-            (stat.stx_mode & libc::S_IFMT as libc::__u16) == libc::S_IFCHR as libc::__u16
-                && matches!(stat.stx_rdev_major, DRM_MAJOR | ACCEL_MAJOR)
+            is_gpu_node(u64::from(stat.st_mode), stat.st_rdev)
         }
     }
 
@@ -612,7 +613,7 @@ mod gpu {
         let mut total_memory: u64 = 0;
         let mut found_memory = false;
         if let Ok(Some(dir_iter)) = fd_dir.iter(&mut buffers.dents) {
-            let mut stat = MaybeUninit::<libc::statx>::uninit();
+            let mut stat = MaybeUninit::<libc::stat>::uninit();
             // `drm-pdev` is only there for PCI GPUs. If this field is absent, `drm-client-id` is
             // globally unique, so it's enough on its own to tell clients apart.
             let mut gpus: Vec<(Vec<u8>, Option<Vec<u8>>)> = Vec::new();
@@ -753,6 +754,29 @@ mod gpu {
             gpu_info.gpu_time = total_time;
         } else {
             gpu_info.gpu_usage = Some(0.);
+        }
+    }
+
+    #[cfg(test)]
+    mod tests {
+        use super::is_gpu_node;
+
+        #[test]
+        fn recognizes_only_gpu_character_devices() -> Result<(), (libc::mode_t, libc::dev_t, bool)>
+        {
+            for (mode, device, expected) in [
+                (libc::S_IFCHR | 0o660, libc::makedev(226, 128), true),
+                (libc::S_IFCHR, libc::makedev(261, 0), true),
+                (libc::S_IFCHR, libc::makedev(1, 3), false),
+                (libc::S_IFBLK, libc::makedev(226, 0), false),
+                (libc::S_IFREG, libc::makedev(261, 0), false),
+            ] {
+                let observed = is_gpu_node(u64::from(mode), device);
+                if observed != expected {
+                    return Err((mode, device, observed));
+                }
+            }
+            Ok(())
         }
     }
 }

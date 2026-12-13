@@ -1,6 +1,6 @@
 [package]
 name         = "stask"
-version = "0.40.3"
+version = "0.40.4"
 edition = "2024"
 rust-version = "1.100"
 authors = ["Guillaume Gomez <guillaume1.gomez@gmail.com>"]
@@ -20,8 +20,8 @@ name = "stask"
 path = "src/main.rs"
 
 [dependencies]
-template-core = { version = "0.6.3", registry = "strict" }
-template-stask = { version = "0.6.3", registry = "strict" }
+template-core = { version = "0.8.1", registry = "strict" }
+template-stask = { version = "0.8.1", registry = "strict" }
 
 [dev-dependencies]
 strict-test-support = { version = "0.2.0", registry = "strict" }

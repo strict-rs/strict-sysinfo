@@ -39,6 +39,7 @@ new *args:
 # tool. Examples: `just lint`, `just lint src`, `just lint src -- --fix`.
 
 # Format the workspace or owning crate with nightly rustfmt.
+# Format the workspace or owning crate.
 fmt *args:
     template fmt --from "{{invocation_directory()}}" {{args}}
 
@@ -95,6 +96,7 @@ ci:
     template ci
 
 # Run the pre-commit gate and stage generated metrics and badges.
+# Generate configured guidance and stage changed guidance and badges.
 precommit:
     template precommit
 
