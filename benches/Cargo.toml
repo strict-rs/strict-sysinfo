@@ -1,0 +1,24 @@
+[package]
+name = "sysinfo-benchmarks"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.100"
+publish = false
+
+[workspace]
+resolver = "3"
+
+[dependencies]
+sysinfo = { path = "..", default-features = false }
+
+[features]
+default = ["sysinfo/default", "component", "disk", "network", "system", "user"]
+component = ["sysinfo/component"]
+disk = ["sysinfo/disk"]
+network = ["sysinfo/network"]
+system = ["sysinfo/system"]
+user = ["sysinfo/user"]
+
+[[bench]]
+name = "basic"
+path = "basic.rs"

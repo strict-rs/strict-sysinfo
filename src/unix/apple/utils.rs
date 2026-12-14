@@ -39,7 +39,11 @@ cfg_select! {
     any(
         feature = "gpu",
         all(feature = "disk", target_os = "macos"),
-        all(feature = "system", target_os = "macos", not(feature = "apple-sandbox")),
+        all(
+            feature = "system",
+            target_os = "macos",
+            not(feature = "apple-sandbox")
+        ),
         all(
             target_os = "macos",
             not(feature = "apple-sandbox"),
@@ -71,11 +75,13 @@ cfg_select! {
         // Use kIOMasterPortDefault on macOS to support older OS versions.
         #[allow(deprecated)]
         #[cfg(target_os = "macos")]
-        pub(crate) static MAIN_PORT: &libc::mach_port_t = unsafe { &objc2_io_kit::kIOMasterPortDefault };
+        pub(crate) static MAIN_PORT: &libc::mach_port_t =
+            unsafe { &objc2_io_kit::kIOMasterPortDefault };
 
         // iOS, watchOS, tvOS and visionOS only have the newer symbol.
         #[cfg(not(target_os = "macos"))]
-        pub(crate) static MAIN_PORT: &libc::mach_port_t = unsafe { &objc2_io_kit::kIOMainPortDefault };
+        pub(crate) static MAIN_PORT: &libc::mach_port_t =
+            unsafe { &objc2_io_kit::kIOMainPortDefault };
     }
     _ => {}
 }

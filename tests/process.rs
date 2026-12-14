@@ -987,11 +987,9 @@ fn test_multiple_single_process_refresh() {
     let file_name = "target/test_binary3";
     build_test_binary(file_name);
     let mut p_a = std::process::Command::new(format!("./{file_name}"))
-        .arg("1")
         .spawn()
         .unwrap();
     let mut p_b = std::process::Command::new(format!("./{file_name}"))
-        .arg("1")
         .spawn()
         .unwrap();
 
@@ -1088,7 +1086,6 @@ fn test_exists() {
     let file_name = "target/test_binary4";
     build_test_binary(file_name);
     let mut p = std::process::Command::new(format!("./{file_name}"))
-        .arg("1")
         .spawn()
         .unwrap();
     let pid = Pid::from_u32(p.id() as _);
@@ -1193,9 +1190,9 @@ fn test_wait() {
     if cfg!(feature = "apple-sandbox") {
         return;
     }
+    let Ok(mut s) = System::new() else { return };
     let p = start_proc!("2", "TestWait");
     let pid = Pid::from_u32(p.id() as _);
-    let Ok(mut s) = System::new() else { return };
     s.refresh_processes_specifics(ProcessesToUpdate::All, false, ProcessRefreshKind::nothing());
     // We check the result of the exiting process.
     let exit_status = s.process(pid).unwrap().wait();
