@@ -1,5 +1,9 @@
 # Migration guide
 
+## C handles in 0.41.1
+
+Check the results of `sysinfo_init`, `sysinfo_networks_init`, and `sysinfo_disks_init` for null before use. A null result means initialization failed and there is no handle to release. Release each successful handle exactly once through its matching destroy function, including when a later initialization fails. The [C example](examples/simple.c) shows the cleanup order.
+
 ## 0.40 to 0.41
 
 Handle `DiskKind::External` and `DiskKind::DiskImage` in exhaustive matches. Binary serializers that encode enum indices must account for the new variant order. The `Unknown` payload now uses index `5`.

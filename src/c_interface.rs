@@ -28,11 +28,19 @@ pub type CNetworks = *mut c_void;
 /// Equivalent of [`Disks`][crate::Disks] struct.
 pub type CDisks = *mut c_void;
 
-/// Equivalent of [`System::new()`][crate::System#method.new].
+/// Each destructor recovers a box of the concrete object behind its opaque handle.
+fn into_handle<T>(initialized: Result<T, crate::Error>) -> *mut c_void {
+    match initialized {
+        Ok(value) => Box::into_raw(Box::new(value)).cast(),
+        Err(_) => std::ptr::null_mut(),
+    }
+}
+
+/// Creates a system handle, or returns null if [`System::new`] fails.
+/// Release a successful handle once with [`sysinfo_destroy`].
 #[unsafe(no_mangle)]
 pub extern "C" fn sysinfo_init() -> CSystem {
-    let system = Box::new(System::new());
-    Box::into_raw(system) as CSystem
+    into_handle(System::new())
 }
 
 /// Equivalent of `System::drop()`. Important in C to cleanup memory.
@@ -118,15 +126,11 @@ pub extern "C" fn sysinfo_refresh_process(system: CSystem, pid: PID) {
     }
 }
 
-/// Equivalent of [`Disks::new()`][crate::Disks#method.new].
+/// Creates a disk handle, or returns null if [`Disks::new`] fails.
+/// Release a successful handle once with [`sysinfo_disks_destroy`].
 #[unsafe(no_mangle)]
 pub extern "C" fn sysinfo_disks_init() -> CDisks {
-    if let Ok(disks) = Disks::new() {
-        let disks = Box::new(disks);
-        Box::into_raw(disks) as CDisks
-    } else {
-        std::ptr::null_mut()
-    }
+    into_handle(Disks::new())
 }
 
 /// Equivalent of `Disks::drop()`. Important in C to cleanup memory.
@@ -258,11 +262,11 @@ pub extern "C" fn sysinfo_cgroup_limits(
     }
 }
 
-/// Equivalent of [`Networks::new()`][crate::Networks#method.new].
+/// Creates a network handle, or returns null if [`Networks::new`] fails.
+/// Release a successful handle once with [`sysinfo_networks_destroy`].
 #[unsafe(no_mangle)]
 pub extern "C" fn sysinfo_networks_init() -> CNetworks {
-    let networks = Box::new(Networks::new());
-    Box::into_raw(networks) as CNetworks
+    into_handle(Networks::new())
 }
 
 /// Equivalent of `Networks::drop()`. Important in C to cleanup memory.
@@ -318,10 +322,13 @@ pub extern "C" fn sysinfo_networks_transmitted(networks: CNetworks) -> size_t {
     }
 }
 
-/// Equivalent of [`System::cpus_usage()`][crate::System#method.cpus_usage].
+/// Copies [`crate::Cpu::usage`] for each entry in [`System::cpus`].
 ///
-/// * `length` will contain the number of CPU usage added into `procs`.
-/// * `procs` will be allocated if it's null and will contain CPU usage.
+/// Supply writable slots for `length` and `procs`. A null slot pointer skips the operation.
+/// Initialize `*procs` to null to request an allocation and call C's `free` when done.
+/// A caller-supplied buffer must have space for the current CPU count on every call.
+/// The output `*length` is the number of samples written, or zero if no samples are
+/// available, the count cannot be represented, or allocation fails.
 #[unsafe(no_mangle)]
 pub extern "C" fn sysinfo_cpus_usage(
     system: CSystem,
@@ -333,28 +340,34 @@ pub extern "C" fn sysinfo_cpus_usage(
         return;
     }
     unsafe {
-        let system: Box<System> = Box::from_raw(system as *mut System);
-        {
-            let cpus = system.cpus();
-            if (*procs).is_null() {
-                (*procs) =
-                    libc::malloc(::std::mem::size_of::<c_float>() * cpus.len()) as *mut c_float;
-            }
-            for (pos, cpu) in cpus.iter().enumerate() {
-                (*(*procs).offset(pos as isize)) = cpu.usage();
-            }
-            *length = cpus.len() as c_uint;
+        let cpus = (&*system.cast::<System>()).cpus();
+        *length = 0;
+        let Ok(count) = c_uint::try_from(cpus.len()) else {
+            return;
+        };
+        if cpus.is_empty() {
+            return;
         }
-        let _ = Box::into_raw(system);
+        if (*procs).is_null() {
+            let Ok(layout) = std::alloc::Layout::array::<c_float>(cpus.len()) else {
+                return;
+            };
+            let samples = libc::malloc(layout.size()).cast::<c_float>();
+            if samples.is_null() {
+                return;
+            }
+            *procs = samples;
+        }
+        for (pos, cpu) in cpus.iter().enumerate() {
+            (*procs).add(pos).write(cpu.usage());
+        }
+        *length = count;
     }
 }
 
-/// Equivalent of [`System::processes()`][crate::System#method.processes]. Returns an
-/// array ended by a null pointer. Must be freed.
-///
-/// # ⚠️ WARNING ⚠️
-///
-/// While having this method returned processes, you should *never* call any refresh method!
+/// Visits [`System::processes`] until the callback returns false. Returns the full process
+/// count, or zero for a missing callback. Process handles borrow the system. Never free
+/// them or refresh or destroy the system while using them.
 #[unsafe(no_mangle)]
 pub extern "C" fn sysinfo_processes(
     system: CSystem,
@@ -382,12 +395,8 @@ pub extern "C" fn sysinfo_processes(
     }
 }
 
-/// Equivalent of [`System::process()`][crate::System#method.process].
-///
-/// # ⚠️ WARNING ⚠️
-///
-/// While having this method returned process, you should *never* call any
-/// refresh method!
+/// Borrows the process from [`System::process`], or returns null if the PID is absent.
+/// Stop using the handle before refreshing or destroying its system.
 #[unsafe(no_mangle)]
 pub extern "C" fn sysinfo_process_by_pid(system: CSystem, pid: PID) -> CProcess {
     assert!(!system.is_null());
@@ -531,7 +540,7 @@ pub extern "C" fn sysinfo_rstring_free(s: RString) {
     }
 }
 
-/// Equivalent of [`cpu::vendor_id()`].
+/// Returns [`crate::Cpu::vendor_id`] for the first CPU, or null when unavailable.
 #[unsafe(no_mangle)]
 pub extern "C" fn sysinfo_cpu_vendor_id(system: CSystem) -> RString {
     assert!(!system.is_null());
@@ -551,7 +560,7 @@ pub extern "C" fn sysinfo_cpu_vendor_id(system: CSystem) -> RString {
     }
 }
 
-/// Equivalent of [`cpu::brand()`].
+/// Returns [`crate::Cpu::brand`] for the first CPU, or null when unavailable.
 #[unsafe(no_mangle)]
 pub extern "C" fn sysinfo_cpu_brand(system: CSystem) -> RString {
     assert!(!system.is_null());
@@ -571,7 +580,7 @@ pub extern "C" fn sysinfo_cpu_brand(system: CSystem) -> RString {
     }
 }
 
-/// Equivalent of [`cpu::frequency()`].
+/// Returns [`crate::Cpu::frequency`] for the first CPU, or zero when unavailable.
 #[unsafe(no_mangle)]
 pub extern "C" fn sysinfo_cpu_frequency(system: CSystem) -> u64 {
     assert!(!system.is_null());
@@ -597,7 +606,7 @@ pub extern "C" fn sysinfo_system_name() -> RString {
     }
 }
 
-/// Equivalent of [`System::version()`][crate::System#method.version].
+/// Returns [`System::os_version`], or null when unavailable.
 #[unsafe(no_mangle)]
 pub extern "C" fn sysinfo_system_version() -> RString {
     if let Some(c) = System::os_version().ok().and_then(|c| CString::new(c).ok()) {
@@ -643,7 +652,7 @@ pub extern "C" fn sysinfo_system_long_version() -> RString {
     }
 }
 
-/// Equivalent of [`system::physical_core_count()`].
+/// Returns [`System::physical_core_count`], or zero when unavailable.
 #[unsafe(no_mangle)]
 pub extern "C" fn sysinfo_cpu_physical_cores() -> u32 {
     System::physical_core_count().unwrap_or(0) as u32
@@ -675,6 +684,12 @@ pub extern "C" fn sysinfo_motherboard_name() -> RString {
     } else {
         std::ptr::null()
     }
+}
+
+/// Entry point declared in the C header. Rust callers use [`sysinfo_motherboard_vendor`].
+#[unsafe(no_mangle)]
+extern "C" fn sysinfo_motherboard_vendor_name() -> RString {
+    sysinfo_motherboard_vendor()
 }
 
 /// Equivalent of [`Motherboard::vendor_name()`].

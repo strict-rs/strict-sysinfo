@@ -1,3 +1,10 @@
+# 0.41.1
+
+ * Return a handle to the initialized object from `sysinfo_init` and `sysinfo_networks_init`. Return null on initialization failure, as `sysinfo_disks_init` does.
+ * Check each handle in the C example, release the system if network initialization fails, and free returned strings after displaying them.
+ * Export the motherboard vendor lookup under the name declared by the C header while preserving the existing symbol.
+ * Report zero CPU samples when an allocation fails or the count exceeds the C output type.
+
 # 0.41.0
 
  * Add `DiskKind::External` and `DiskKind::DiskImage` to disk classification and serialization.

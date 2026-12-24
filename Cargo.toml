@@ -229,14 +229,14 @@ windows = { version = "0.101.0"}
 authors = ["Guillaume Gomez <guillaume1.gomez@gmail.com>"]
 license = "MIT"
 repository = "https://github.com/strict-rs/strict-sysinfo"
-version = "0.41.0"
+version = "0.41.1"
 edition = "2024"
 rust-version = "1.100"
 
 [patch."https://github.com/strict-rs/strict-sysinfo"]
 sysinfo = { path = "." }
 [patch.crates-io]
-proc-macro2 = { version = "1.0.111", registry = "cargo-upgrade" }
+proc-macro2 = { version = "1.0.112", registry = "cargo-upgrade" }
 quote = { version = "1.0.50", registry = "cargo-upgrade" }
 syn = { version = "3.0.13", registry = "cargo-upgrade" }
 sysinfo = { path = "." }
