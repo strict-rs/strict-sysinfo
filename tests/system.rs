@@ -22,7 +22,10 @@ fn test_refresh_process() {
     assert!(sys.processes().is_empty(), "no process should be listed!");
     // We don't want to test on unsupported systems.
 
-    if cfg!(not(feature = "apple-sandbox")) {
+    if !cfg!(any(
+        target_os = "ios",
+        all(target_os = "macos", feature = "apple-sandbox")
+    )) {
         assert_eq!(
             sys.refresh_processes(
                 ProcessesToUpdate::Some(&[

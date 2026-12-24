@@ -1,6 +1,6 @@
 [package]
 name         = "stask"
-version = "0.40.4"
+version = "0.41.0"
 edition = "2024"
 rust-version = "1.100"
 authors = ["Guillaume Gomez <guillaume1.gomez@gmail.com>"]
@@ -20,11 +20,11 @@ name = "stask"
 path = "src/main.rs"
 
 [dependencies]
-template-core = { version = "0.8.1", registry = "strict" }
-template-stask = { version = "0.8.1", registry = "strict" }
+template-stask = { version = "0.17.1", registry = "cargo-strict" }
 
 [dev-dependencies]
-strict-test-support = { version = "0.2.0", registry = "strict" }
+template-core = { version = "0.17.1", registry = "cargo-strict" }
+strict-test-support = { version = "0.5.2", registry = "cargo-strict" }
 
 # ═════════════════════════════════════════════════════════════════════════════
 # Lint policy — rustc
@@ -410,8 +410,16 @@ ref_binding_to_reference                 = "allow"   # contradicts pattern_type_
 blanket_clippy_restriction_lints         = "allow"   # we intentionally enable restriction individually
 
 [workspace]
+resolver = "3"
 
 [patch.crates-io]
-proc-macro2 = { version = "=1.0.108", registry = "strict" }
-quote = { version = "=1.0.48", registry = "strict" }
-syn = { version = "=3.0.11", registry = "strict" }
+proc-macro2 = { version = "1.0.111", registry = "cargo-upgrade" }
+quote = { version = "1.0.50", registry = "cargo-upgrade" }
+syn = { version = "3.0.13", registry = "cargo-upgrade" }
+thiserror = { version = "2.1.1", registry = "cargo-strict" }
+
+[patch.strict]
+logos = { version = "0.17.1", registry = "cargo-strict" }
+thiserror = { version = "2.1.1", registry = "cargo-strict" }
+parking_lot = { version = "0.13.4", registry = "cargo-upgrade" }
+taplo = { version = "0.16.2", registry = "cargo-strict" }

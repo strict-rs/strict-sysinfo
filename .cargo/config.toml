@@ -10,3 +10,7 @@ alias.xdoc    = ["doc",    "--workspace", "--all-features", "--no-deps"]
 alias.xbuild  = ["build",  "--workspace", "--all-targets", "--all-features", "--release"]
 term.verbose = false
 term.color   = "auto"
+
+[registries.cargo-upgrade]
+index = "sparse+https://cargo-upgrade.snoogans.dev/api/v1/crates/"
+credential-provider = ["cargo:token"]

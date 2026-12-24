@@ -92,10 +92,27 @@ fn boot_time() -> Result<u64, Error> {
         }
     }
     // Either we didn't find "btime" or "/proc/stat" wasn't available for some reason...
+    boot_time_from_clocks()
+}
+
+/// Computes the boot time (in seconds since UNIX epoch) as the current time minus the time
+/// elapsed since boot. `CLOCK_BOOTTIME` only gives the latter, so it can't be returned as is.
+fn boot_time_from_clocks() -> Result<u64, Error> {
     unsafe {
         let mut up: libc::timespec = std::mem::zeroed();
-        if libc::clock_gettime(libc::CLOCK_BOOTTIME, &mut up) == 0 {
-            Ok(up.tv_sec as u64)
+        let mut now: libc::timespec = std::mem::zeroed();
+        if libc::clock_gettime(libc::CLOCK_BOOTTIME, &mut up) == 0
+            && libc::clock_gettime(libc::CLOCK_REALTIME, &mut now) == 0
+        {
+            let mut seconds = (now.tv_sec as u64).saturating_sub(up.tv_sec as u64);
+            // If we have 2.1 - 1.9, only 0.2 seconds passed, so we shouldn't count it as a full
+            // second.
+            // Also, both values are between 0 and 999 999 999, so no need for `saturating_sub`.
+            let nanoseconds = now.tv_nsec.saturating_sub(up.tv_nsec);
+            if nanoseconds < 0 {
+                seconds = seconds.saturating_sub(1);
+            }
+            Ok(seconds)
         } else {
             Err(Error::from(
                 "clock_gettime failed: boot time cannot be retrieved",
@@ -537,6 +554,8 @@ impl SystemInner {
         let mut raw = MaybeUninit::<libc::utsname>::uninit();
 
         unsafe {
+            // We only read the `machine` field so only this one needs to be zeroed.
+            (*raw.as_mut_ptr()).machine.fill(0);
             if libc::uname(raw.as_mut_ptr()) != 0 {
                 return None;
             }
@@ -888,6 +907,32 @@ DISTRIB_DESCRIPTION="Ubuntu 20.10"
         assert_eq!(
             system_info_as_list(Some("rhel        fedora".to_string())),
             vec!["rhel".to_string(), "fedora".to_string()],
+        );
+    }
+}
+
+#[cfg(test)]
+mod boot_time_tests {
+    use super::boot_time_from_clocks;
+
+    #[test]
+    fn test_boot_time_from_clocks_is_an_epoch_time() {
+        let boot_time = boot_time_from_clocks().unwrap();
+        let now = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_secs();
+        let uptime = std::fs::read_to_string("/proc/uptime")
+            .unwrap()
+            .split('.')
+            .next()
+            .unwrap()
+            .parse::<u64>()
+            .unwrap();
+        // Allow a few seconds of difference between the reads.
+        assert!(
+            boot_time.abs_diff(now.saturating_sub(uptime)) <= 5,
+            "boot time {boot_time} is not the current time {now} less the uptime {uptime}"
         );
     }
 }

@@ -1,3 +1,16 @@
+# 0.41.0
+
+ * Add `DiskKind::External` and `DiskKind::DiskImage` to disk classification and serialization.
+ * Select network mounts per refresh and retain `linux-netdevs` for the Linux default.
+ * Refresh macOS disk space, process arguments, environment data, and CPU samples.
+ * Update Unix process waits, open file limits, and Linux boot time reporting.
+
+# 0.40.9
+
+ * Publish the upgrade build through `cargo-upgrade`.
+ * Run source checks against the library, examples, and tests shipped in the package.
+ * Keep the independent benchmark, platform fixture, and extension runner private.
+
 # 0.40.5
 
  * macOS: Fix build on older macOS versions.

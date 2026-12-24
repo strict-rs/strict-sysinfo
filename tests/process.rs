@@ -5,6 +5,11 @@
 use bstr::ByteSlice;
 use sysinfo::{Pid, ProcessRefreshKind, ProcessesToUpdate, RefreshKind, System, UpdateKind};
 
+const RESTRICTED_PROCESSES: bool = cfg!(any(
+    target_os = "ios",
+    all(target_os = "macos", feature = "apple-sandbox")
+));
+
 macro_rules! start_proc {
     ($time:literal, $name:literal) => {
         if cfg!(target_os = "windows") {
@@ -27,7 +32,7 @@ macro_rules! start_proc {
 
 #[test]
 fn test_cwd() {
-    if cfg!(feature = "apple-sandbox") {
+    if RESTRICTED_PROCESSES {
         return;
     }
 
@@ -57,7 +62,7 @@ fn test_cwd() {
 
 #[test]
 fn test_cmd() {
-    if cfg!(feature = "apple-sandbox") {
+    if RESTRICTED_PROCESSES {
         return;
     }
     let Ok(mut s) = System::new() else { return };
@@ -101,7 +106,7 @@ fn build_test_binary(file_name: &str) {
 #[test]
 #[allow(clippy::zombie_processes)]
 fn test_environ() {
-    if cfg!(feature = "apple-sandbox") {
+    if RESTRICTED_PROCESSES {
         return;
     }
     let Ok(mut s) = System::new() else { return };
@@ -174,7 +179,7 @@ fn test_process_refresh() {
     let Ok(mut s) = System::new() else { return };
     assert_eq!(s.processes().len(), 0);
 
-    if cfg!(feature = "apple-sandbox") {
+    if RESTRICTED_PROCESSES {
         return;
     }
     s.refresh_processes(
@@ -205,7 +210,7 @@ fn test_process_disk_usage() {
     use std::io::prelude::*;
     use sysinfo::get_current_pid;
 
-    if cfg!(feature = "apple-sandbox") {
+    if RESTRICTED_PROCESSES {
         return;
     }
     if std::env::var("FREEBSD_CI").is_ok() || std::env::var("NETBSD_CI").is_ok() {
@@ -262,7 +267,7 @@ fn test_process_disk_usage() {
 
 #[test]
 fn cpu_usage_is_not_nan() {
-    if cfg!(feature = "apple-sandbox") {
+    if RESTRICTED_PROCESSES {
         return;
     }
 
@@ -295,7 +300,7 @@ fn cpu_usage_is_not_nan() {
 fn test_process_times() {
     use std::time::{SystemTime, UNIX_EPOCH};
 
-    if cfg!(feature = "apple-sandbox") {
+    if RESTRICTED_PROCESSES {
         return;
     }
     let Ok(mut s) = System::new() else { return };
@@ -331,7 +336,7 @@ fn test_process_times() {
 // Checks that `session_id` is working.
 #[test]
 fn test_process_session_id() {
-    if cfg!(feature = "apple-sandbox") {
+    if RESTRICTED_PROCESSES {
         return;
     }
     let Ok(mut s) = System::new() else { return };
@@ -342,7 +347,7 @@ fn test_process_session_id() {
 // Checks that `refresh_processes` is removing dead processes.
 #[test]
 fn test_refresh_processes() {
-    if cfg!(feature = "apple-sandbox") {
+    if RESTRICTED_PROCESSES {
         return;
     }
     let Ok(mut s) = System::new() else { return };
@@ -396,7 +401,7 @@ fn test_refresh_processes() {
 // This test ensures that if we refresh only one process, then only this process is removed.
 #[test]
 fn test_refresh_process_doesnt_remove() {
-    if cfg!(feature = "apple-sandbox") || System::new().is_err() {
+    if RESTRICTED_PROCESSES || System::new().is_err() {
         return;
     }
     let mut p1 = start_proc!("300", "RefreshProcessRemove1");
@@ -452,7 +457,7 @@ fn test_refresh_process_doesnt_remove() {
 ))]
 fn test_refresh_tasks() {
     // Skip if unsupported.
-    if cfg!(feature = "apple-sandbox") {
+    if RESTRICTED_PROCESSES {
         return;
     }
 
@@ -566,7 +571,7 @@ fn test_refresh_tasks() {
 // Checks that `refresh_process` is removing dead processes when asked.
 #[test]
 fn test_refresh_process() {
-    if cfg!(feature = "apple-sandbox") {
+    if RESTRICTED_PROCESSES {
         return;
     }
     let Ok(mut s) = System::new() else { return };
@@ -606,7 +611,7 @@ fn test_refresh_process() {
 
 #[test]
 fn test_wait_child() {
-    if cfg!(feature = "apple-sandbox") {
+    if RESTRICTED_PROCESSES {
         return;
     }
     let Ok(mut s) = System::new() else { return };
@@ -629,32 +634,34 @@ fn test_wait_child() {
         s.refresh_processes(ProcessesToUpdate::Some(&[pid]), true),
         0
     );
-    if std::env::var("NETBSD_CI").is_ok() {
-        // FIXME
-        return;
-    }
+
     assert!(before.elapsed() < std::time::Duration::from_millis(1000));
 }
 
-#[allow(clippy::zombie_processes)]
 #[test]
 fn test_wait_non_child() {
-    if !cfg!(target_os = "linux") || cfg!(feature = "apple-sandbox") {
+    if !cfg!(target_os = "linux") {
         return;
     }
     let Ok(mut s) = System::new() else { return };
 
     let before = std::time::Instant::now();
 
-    // spawn non child process.
-    let p = std::process::Command::new("setsid")
-        .arg("-w")
-        .arg("sleep")
-        .arg("2")
-        .stdout(std::process::Stdio::null())
-        .spawn()
+    // Spawn child process that spawns its own child and die.
+    // The grandchild will become an orphan and be adopted.
+    let child_output = std::process::Command::new("sh")
+        .arg("-c")
+        .arg("sleep 2 >/dev/null 2>&1 & echo $!")
+        .output()
         .unwrap();
-    let pid = Pid::from_u32(p.id());
+
+    let pid = Pid::from_u32(
+        String::from_utf8_lossy(&child_output.stdout)
+            .as_ref()
+            .trim()
+            .parse::<u32>()
+            .unwrap(),
+    );
 
     s.refresh_processes(ProcessesToUpdate::Some(&[pid]), false);
     let process = s.process(pid).expect("Process not found!");
@@ -662,7 +669,7 @@ fn test_wait_non_child() {
     // Wait for a non child process.
     process.wait();
 
-    // Child process should not be present.
+    // The process should not be present.
     assert_eq!(
         s.refresh_processes(ProcessesToUpdate::Some(&[pid]), true),
         0
@@ -683,7 +690,7 @@ fn test_wait_non_child() {
 
 #[test]
 fn test_process_iterator_lifetimes() {
-    if cfg!(feature = "apple-sandbox") {
+    if RESTRICTED_PROCESSES {
         return;
     }
 
@@ -712,7 +719,7 @@ fn test_process_iterator_lifetimes() {
 // Regression test for <https://github.com/GuillaumeGomez/sysinfo/issues/918>.
 #[test]
 fn test_process_cpu_usage() {
-    if cfg!(feature = "apple-sandbox") {
+    if RESTRICTED_PROCESSES {
         return;
     }
 
@@ -732,7 +739,7 @@ fn test_process_cpu_usage() {
 #[allow(clippy::needless_bool)]
 #[test]
 fn test_process_creds() {
-    if cfg!(feature = "apple-sandbox") {
+    if RESTRICTED_PROCESSES {
         return;
     }
 
@@ -777,7 +784,7 @@ fn test_process_creds() {
 // This test ensures that only the requested information is retrieved.
 #[test]
 fn test_process_specific_refresh() {
-    if cfg!(feature = "apple-sandbox") {
+    if RESTRICTED_PROCESSES {
         return;
     }
 
@@ -872,11 +879,7 @@ fn test_process_specific_refresh() {
     update_specific_and_check!(memory);
     update_specific_and_check!(environ, with_environ, .len(), 0);
     update_specific_and_check!(cmd, with_cmd, .len(), 0);
-    if !cfg!(any(
-        target_os = "macos",
-        target_os = "ios",
-        feature = "apple-sandbox",
-    )) {
+    if !cfg!(any(target_os = "macos", target_os = "ios")) {
         update_specific_and_check!(root, with_root, , None);
     }
     update_specific_and_check!(exe, with_exe, , None);
@@ -885,7 +888,7 @@ fn test_process_specific_refresh() {
 
 #[test]
 fn test_refresh_pids() {
-    if cfg!(feature = "apple-sandbox") {
+    if RESTRICTED_PROCESSES {
         return;
     }
     let Ok(self_pid) = sysinfo::get_current_pid() else {
@@ -909,7 +912,7 @@ fn test_refresh_pids() {
 
 #[test]
 fn test_process_run_time() {
-    if cfg!(feature = "apple-sandbox") {
+    if RESTRICTED_PROCESSES {
         return;
     }
     let Ok(mut s) = System::new() else { return };
@@ -929,7 +932,7 @@ fn test_process_run_time() {
 // updated as well.
 #[test]
 fn test_parent_change() {
-    if cfg!(feature = "apple-sandbox") || cfg!(windows) {
+    if RESTRICTED_PROCESSES || cfg!(windows) {
         // Windows never updates its parent PID so no need to check anything.
         return;
     }
@@ -978,7 +981,7 @@ fn test_parent_change() {
 // one after the other, it won't badly impact the CPU usage computation.
 #[test]
 fn test_multiple_single_process_refresh() {
-    if cfg!(feature = "apple-sandbox") || cfg!(windows) {
+    if RESTRICTED_PROCESSES || cfg!(windows) {
         // Windows never updates its parent PID so no need to check anything.
         return;
     }
@@ -1048,8 +1051,7 @@ fn accumulated_cpu_time() {
         atomic.store(true, Ordering::Relaxed);
     }
 
-    if cfg!(feature = "apple-sandbox") || cfg!(target_os = "freebsd") || cfg!(target_os = "netbsd")
-    {
+    if RESTRICTED_PROCESSES || cfg!(target_os = "freebsd") || cfg!(target_os = "netbsd") {
         return;
     }
 
@@ -1078,7 +1080,7 @@ fn accumulated_cpu_time() {
 
 #[test]
 fn test_exists() {
-    if cfg!(feature = "apple-sandbox") {
+    if RESTRICTED_PROCESSES {
         return;
     }
     let Ok(mut s) = System::new() else { return };
@@ -1160,7 +1162,7 @@ fn test_tasks() {
 
 #[test]
 fn open_files() {
-    if cfg!(feature = "apple-sandbox") {
+    if RESTRICTED_PROCESSES {
         return;
     }
     let Ok(pid) = sysinfo::get_current_pid() else {
@@ -1187,7 +1189,7 @@ fn open_files() {
 
 #[test]
 fn test_wait() {
-    if cfg!(feature = "apple-sandbox") {
+    if RESTRICTED_PROCESSES {
         return;
     }
     let Ok(mut s) = System::new() else { return };
@@ -1202,14 +1204,13 @@ fn test_wait() {
     let mut s2 = System::new().unwrap();
     s2.refresh_processes_specifics(ProcessesToUpdate::All, false, ProcessRefreshKind::nothing());
     assert!(s2.process(pid).is_none());
-    // And we check that waiting for it will return `None`.
-    if cfg!(target_os = "linux") {
-        assert_eq!(s.process(pid).unwrap().wait(), None);
-    } else {
+    if cfg!(target_os = "windows") {
         // On windows we can get the exit status as long as we have a handle.
-        // On mac and freebsd, no clue why.
         let exit_status = s.process(pid).unwrap().wait();
         assert!(exit_status.is_some());
+    } else {
+        // Now that the process has been reaped, we check that waiting for it will return `None` (can't waitpid twice).
+        assert_eq!(s.process(pid).unwrap().wait(), None);
     }
 }
 
@@ -1219,16 +1220,7 @@ fn test_wait() {
 // that we can get CPU usage only on the third try.
 #[test]
 fn test_cpu_processes_usage() {
-    if cfg!(feature = "apple-sandbox") {
-        return;
-    }
-    if std::env::var("FREEBSD_CI").is_ok() {
-        // FIXME: once I'm able to run a virtual freebsd machine, need to check if this test
-        // is working.
-        return;
-    }
-    if std::env::var("NETBSD_CI").is_ok() {
-        // FIXME
+    if RESTRICTED_PROCESSES {
         return;
     }
 
@@ -1236,9 +1228,212 @@ fn test_cpu_processes_usage() {
         return;
     };
 
-    std::thread::sleep(sysinfo::MINIMUM_CPU_UPDATE_INTERVAL);
+    let stop = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let stop_c = stop.clone();
+    std::thread::spawn(move || while !stop_c.load(std::sync::atomic::Ordering::Relaxed) {});
+
+    std::thread::sleep(std::time::Duration::from_secs(2));
 
     sys.refresh_processes(sysinfo::ProcessesToUpdate::All, true);
 
+    stop.store(true, std::sync::atomic::Ordering::Relaxed);
+
     assert!(sys.processes().iter().any(|(_, p)| p.cpu_usage() > 0.));
+}
+
+#[cfg(all(
+    target_os = "macos",
+    not(feature = "apple-sandbox"),
+    not(feature = "unknown-ci")
+))]
+mod macos_process_cpu {
+    use std::io::{self, Read, Write};
+    use std::mem::MaybeUninit;
+    use std::os::fd::{AsFd, OwnedFd};
+    use std::os::unix::net::UnixStream;
+    use std::process::{Child, Command, Stdio};
+    use std::thread::sleep;
+    use std::time::{Duration, Instant};
+    use sysinfo::{
+        MINIMUM_CPU_UPDATE_INTERVAL, Pid, ProcessRefreshKind, ProcessesToUpdate, System,
+    };
+
+    const CHILD_MODE: &str = "SYSINFO_TEST_CPU_WORKER";
+    const READY: u8 = b'R';
+    const RUN: u8 = b'G';
+    const DONE: u8 = b'D';
+
+    struct CpuChild {
+        child: Child,
+        channel: UnixStream,
+    }
+
+    impl Drop for CpuChild {
+        fn drop(&mut self) {
+            let _ = self.child.kill();
+            let _ = self.child.wait();
+        }
+    }
+
+    impl CpuChild {
+        fn spawn() -> io::Result<Self> {
+            let (channel, worker) = UnixStream::pair()?;
+            channel.set_read_timeout(Some(Duration::from_secs(5)))?;
+            let child = Command::new(std::env::current_exe()?)
+                .args(["--ignored", "--exact", "macos_process_cpu::cpu_worker"])
+                .env(CHILD_MODE, "1")
+                .stdin(Stdio::from(OwnedFd::from(worker)))
+                .stdout(Stdio::null())
+                .spawn()?;
+            let mut child = Self { child, channel };
+            expect_message(&mut child.channel, READY)?;
+            Ok(child)
+        }
+
+        fn pid(&self) -> Pid {
+            Pid::from_u32(self.child.id())
+        }
+
+        fn run_workload(&mut self) -> io::Result<()> {
+            self.channel.write_all(&[RUN])?;
+            expect_message(&mut self.channel, DONE)
+        }
+
+        fn stop(&self) -> io::Result<()> {
+            if unsafe { libc::kill(self.child.id() as libc::pid_t, libc::SIGSTOP) } != 0 {
+                return Err(io::Error::last_os_error());
+            }
+
+            let mut status = MaybeUninit::<libc::siginfo_t>::uninit();
+            loop {
+                // Leave any exit status for Child::wait to reap.
+                let result = unsafe {
+                    libc::waitid(
+                        libc::P_PID,
+                        self.child.id(),
+                        status.as_mut_ptr(),
+                        libc::WSTOPPED | libc::WEXITED | libc::WNOWAIT,
+                    )
+                };
+                if result == 0 {
+                    break;
+                }
+                let error = io::Error::last_os_error();
+                if error.kind() != io::ErrorKind::Interrupted {
+                    return Err(error);
+                }
+            }
+            let status = unsafe { status.assume_init() };
+            assert_eq!(status.si_code, libc::CLD_STOPPED);
+            Ok(())
+        }
+    }
+
+    fn sample_cpu(sys: &mut System, pid: Pid) -> (u64, f32) {
+        sys.refresh_processes_specifics(
+            ProcessesToUpdate::Some(&[pid]),
+            true,
+            ProcessRefreshKind::nothing().with_cpu(),
+        );
+        let process = sys.process(pid).expect("find the process");
+        (process.accumulated_cpu_time(), process.cpu_usage())
+    }
+
+    fn expect_message(channel: &mut UnixStream, expected: u8) -> io::Result<()> {
+        let mut message = [0];
+        channel.read_exact(&mut message)?;
+        assert_eq!(message, [expected]);
+        Ok(())
+    }
+
+    fn process_cpu_time() -> io::Result<Duration> {
+        let mut time = MaybeUninit::<libc::timespec>::uninit();
+        if unsafe { libc::clock_gettime(libc::CLOCK_PROCESS_CPUTIME_ID, time.as_mut_ptr()) } != 0 {
+            return Err(io::Error::last_os_error());
+        }
+        let time = unsafe { time.assume_init() };
+        Ok(Duration::new(time.tv_sec as u64, time.tv_nsec as u32))
+    }
+
+    fn accrue_cpu_time() -> io::Result<()> {
+        let end = process_cpu_time()? + Duration::from_millis(5);
+        while process_cpu_time()? < end {
+            std::hint::spin_loop();
+        }
+        Ok(())
+    }
+
+    #[test]
+    #[ignore = "launched by the macOS process CPU integration tests"]
+    fn cpu_worker() -> io::Result<()> {
+        if std::env::var_os(CHILD_MODE).is_none() {
+            return Ok(());
+        }
+
+        // The parent places the duplex socket on stdin, outside the test harness's output capture.
+        let mut channel = UnixStream::from(io::stdin().as_fd().try_clone_to_owned()?);
+        accrue_cpu_time()?;
+        channel.write_all(&[READY])?;
+        expect_message(&mut channel, RUN)?;
+        accrue_cpu_time()?;
+        channel.write_all(&[DONE])?;
+        io::copy(&mut channel, &mut io::sink())?;
+        Ok(())
+    }
+
+    fn assert_cpu_usage_clears_after_stop(
+        before_idle_sample: impl FnOnce(&mut System, Pid),
+    ) -> io::Result<()> {
+        let mut sys = System::new().expect("initialise sysinfo");
+        let mut child = CpuChild::spawn()?;
+        let pid = child.pid();
+        let (initial_time, _) = sample_cpu(&mut sys, pid);
+        assert!(initial_time > 0, "the child must have a CPU-time baseline");
+
+        let next_sample = Instant::now() + MINIMUM_CPU_UPDATE_INTERVAL;
+        child.run_workload()?;
+        child.stop()?;
+        sleep(next_sample.saturating_duration_since(Instant::now()));
+
+        let (stopped_time, last_usage) = sample_cpu(&mut sys, pid);
+        assert!(
+            stopped_time > initial_time,
+            "the child finished work without advancing its CPU counter"
+        );
+        assert!(
+            last_usage > 0.,
+            "the last busy sample reported {last_usage}% CPU"
+        );
+
+        sleep(MINIMUM_CPU_UPDATE_INTERVAL);
+        before_idle_sample(&mut sys, pid);
+        assert_eq!(sample_cpu(&mut sys, pid), (stopped_time, 0.));
+        Ok(())
+    }
+
+    #[test]
+    fn test_process_cpu_usage_drops_to_zero_after_stop() -> io::Result<()> {
+        assert_cpu_usage_clears_after_stop(|_, _| {})
+    }
+
+    #[test]
+    fn test_process_cpu_usage_drops_to_zero_after_memory_refresh() -> io::Result<()> {
+        assert_cpu_usage_clears_after_stop(|sys, pid| {
+            sys.refresh_processes_specifics(
+                ProcessesToUpdate::Some(&[pid]),
+                true,
+                ProcessRefreshKind::nothing().with_memory(),
+            );
+        })
+    }
+
+    #[test]
+    fn test_process_cpu_usage_drops_to_zero_after_refreshing_another_pid() -> io::Result<()> {
+        assert_cpu_usage_clears_after_stop(|sys, _| {
+            sample_cpu(
+                sys,
+                sysinfo::get_current_pid().expect("find the test process PID"),
+            );
+        })
+    }
 }

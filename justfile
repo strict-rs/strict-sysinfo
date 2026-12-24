@@ -38,7 +38,6 @@ new *args:
 # against `--from`); anything after `--` is forwarded to the underlying cargo
 # tool. Examples: `just lint`, `just lint src`, `just lint src -- --fix`.
 
-# Format the workspace or owning crate with nightly rustfmt.
 # Format the workspace or owning crate.
 fmt *args:
     template fmt --from "{{invocation_directory()}}" {{args}}
@@ -95,7 +94,6 @@ hack:
 ci:
     template ci
 
-# Run the pre-commit gate and stage generated metrics and badges.
 # Generate configured guidance and stage changed guidance and badges.
 precommit:
     template precommit
@@ -115,6 +113,10 @@ update:
 # Report outdated workspace dependencies.
 outdated:
     template outdated
+
+# Publish the selected packages with Cargo's registry and scope options.
+publish *args:
+    template publish --from "{{invocation_directory()}}" {{args}}
 
 # Apply the configured or explicitly selected template branch without merging
 # template history; the sidecar remains the sole steady-state source authority.

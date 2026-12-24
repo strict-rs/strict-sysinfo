@@ -112,7 +112,10 @@ fn describe_kernel_file_table() -> String {
 // descriptor of this process too for the moment of the count, so one more is expected.
 #[test]
 fn open_files_counts_the_open_descriptors() -> Result<(), (usize, usize, String)> {
-    if cfg!(feature = "apple-sandbox") {
+    if cfg!(any(
+        target_os = "ios",
+        all(target_os = "macos", feature = "apple-sandbox")
+    )) {
         return Ok(());
     }
     let Ok(pid) = sysinfo::get_current_pid() else {

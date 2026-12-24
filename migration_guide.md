@@ -1,5 +1,13 @@
 # Migration guide
 
+## 0.40 to 0.41
+
+Handle `DiskKind::External` and `DiskKind::DiskImage` in exhaustive matches. Binary serializers that encode enum indices must account for the new variant order. The `Unknown` payload now uses index `5`.
+
+`DiskRefreshKind::default()` requests kind, storage, and I/O information. The Linux backend also includes network mounts when built with `linux-netdevs`. Both `Disks::new_with_refreshed_list()` and `Disks::refresh()` use these defaults. Use `DiskRefreshKind::nothing()` for an empty selection.
+
+Use `DiskRefreshKind::default().without_network()` to skip network shares even in builds with `linux-netdevs`. Use `with_network()` to include them at runtime. Pass the selection to `Disks::new_with_refreshed_list_specifics` or `Disks::refresh_specifics`. An unreachable network share can block the call.
+
 ## 0.39 to 0.40
 
 ### Major changes

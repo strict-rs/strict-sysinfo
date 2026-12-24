@@ -1,6 +1,7 @@
 [package]
 name = "test-unknown"
-version = "0.1.0"
+version = "0.1.1"
+publish = false
 authors = ["Guillaume Gomez <guillaume1.gomez@gmail.com>"]
 description = "A project used to test unknown targets in sysinfo"
 license = "MIT"
@@ -14,5 +15,10 @@ crate-type = ["cdylib"]
 resolver = "3"
 
 [dependencies]
-wasm-bindgen = "0.2"
+wasm-bindgen = { version = "0.2.132", registry = "cargo-upgrade" }
 sysinfo = { path = "../" }
+
+[patch.crates-io]
+proc-macro2 = { version = "1.0.111", registry = "cargo-upgrade" }
+quote = { version = "1.0.50", registry = "cargo-upgrade" }
+syn = { version = "3.0.13", registry = "cargo-upgrade" }

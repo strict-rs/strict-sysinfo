@@ -227,11 +227,7 @@ impl Disk {
 /// ⚠️ Note that tmpfs mounts are excluded by default under Linux.
 /// To display tmpfs mount points, the `linux-tmpfs` feature must be enabled.
 ///
-/// ⚠️ Note that network devices are excluded by default under Linux.
-/// To display mount points using the CIFS and NFS protocols, the `linux-netdevs`
-/// feature must be enabled. Note, however, that sysinfo may hang under certain
-/// circumstances. For example, if a CIFS or NFS share has been mounted with
-/// the _hard_ option, but the connection has an error, such as the share server has stopped.
+/// Network devices are excluded by default unless the Linux backend is built with `linux-netdevs`. Use [`DiskRefreshKind::with_network`] or [`DiskRefreshKind::without_network`] to override that default for a refresh. An unreachable network share can block disk enumeration.
 pub struct Disks {
     inner: crate::DisksInner,
 }
@@ -277,7 +273,7 @@ impl Disks {
 
     /// Creates a new [`Disks`][crate::Disks] type with the disk list loaded.
     ///
-    /// Equivalent to <code>[Disks::new_with_refreshed_list_specifics]\([DiskRefreshKind::everything]\())</code>.
+    /// Uses [`DiskRefreshKind::default`]. Pass an explicit selection to [`Disks::new_with_refreshed_list_specifics`] to override the network default.
     ///
     /// ```no_run
     /// use sysinfo::Disks;
@@ -289,7 +285,7 @@ impl Disks {
     /// }
     /// ```
     pub fn new_with_refreshed_list() -> Result<Self, Error> {
-        Self::new_with_refreshed_list_specifics(DiskRefreshKind::everything())
+        Self::new_with_refreshed_list_specifics(DiskRefreshKind::default())
     }
 
     /// Creates a new [`Disks`][crate::Disks] type with the disk list loaded
@@ -312,10 +308,9 @@ impl Disks {
 
     /// Refreshes the listed disks' information.
     ///
-    /// Equivalent to <code>[Disks::refresh_specifics]\([DiskRefreshKind::everything]\())</code>.
+    /// Uses the same [`DiskRefreshKind::default`] as [`Disks::new_with_refreshed_list`].
     pub fn refresh(&mut self, remove_not_listed_disks: bool) {
-        self.inner
-            .refresh_specifics(remove_not_listed_disks, DiskRefreshKind::everything());
+        self.refresh_specifics(remove_not_listed_disks, DiskRefreshKind::default());
     }
 
     /// Refreshes the disks' information according to the given [`DiskRefreshKind`].
@@ -374,8 +369,12 @@ pub enum DiskKind {
     HDD,
     /// SSD type.
     SSD,
+    /// External type (e.g. USB, SD)
+    External,
     /// Network type.
     Network,
+    /// Virtual disk image type. (e.g. ISO, Apple Disk Image (.dmg))
+    DiskImage,
     /// Unknown type.
     Unknown(isize),
 }
@@ -385,8 +384,10 @@ impl fmt::Display for DiskKind {
         f.write_str(match *self {
             DiskKind::HDD => "HDD",
             DiskKind::SSD => "SSD",
+            DiskKind::External => "External",
             DiskKind::Network => "Network",
-            _ => "Unknown",
+            DiskKind::DiskImage => "Disk Image",
+            DiskKind::Unknown(_) => "Unknown",
         })
     }
 }
@@ -396,6 +397,10 @@ impl fmt::Display for DiskKind {
 /// * `kind` controls probing for [`Disk::kind`] information beyond the kind identified during enumeration.
 /// * `storage` is about refreshing the [`Disk::available_space`] and [`Disk::total_space`] information.
 /// * `io_usage` is about refreshing the [`Disk::usage`] information.
+/// * `network` controls remote storage enumeration. Its default follows the `linux-netdevs` feature on the Linux backend and is `false` elsewhere.
+///
+///  ⚠️ `sysinfo` may hang under certain circumstances when `network` is set to `true`.
+/// See [`Disks`][crate::Disks] for more information.
 ///
 /// ```no_run
 /// use sysinfo::{Disks, DiskRefreshKind};
@@ -406,11 +411,44 @@ impl fmt::Display for DiskKind {
 ///     }
 /// }
 /// ```
-#[derive(Clone, Copy, Debug, Default)]
+#[derive(Clone, Copy, Debug)]
 pub struct DiskRefreshKind {
     kind: bool,
     storage: bool,
     io_usage: bool,
+    network: bool,
+}
+
+impl Default for DiskRefreshKind {
+    /// Creates a `DiskRefreshKind` with the following default settings:
+    ///
+    /// - `kind`: `true`
+    /// - `storage`: `true`
+    /// - `io_usage`: `true`
+    /// - `network` follows `linux-netdevs` on Linux and Android and defaults to `false` on other targets.
+    ///
+    /// ```no_run
+    /// use sysinfo::DiskRefreshKind;
+    ///
+    /// let r = DiskRefreshKind::default();
+    ///
+    /// assert_eq!(r.kind(), true);
+    /// assert_eq!(r.storage(), true);
+    /// assert_eq!(r.io_usage(), true);
+    /// assert!(r.with_network().network());
+    /// assert!(!r.without_network().network());
+    /// ```
+    fn default() -> Self {
+        Self {
+            kind: true,
+            storage: true,
+            io_usage: true,
+            network: cfg!(all(
+                feature = "linux-netdevs",
+                any(target_os = "linux", target_os = "android")
+            )),
+        }
+    }
 }
 
 impl DiskRefreshKind {
@@ -424,9 +462,15 @@ impl DiskRefreshKind {
     /// assert_eq!(r.kind(), false);
     /// assert_eq!(r.storage(), false);
     /// assert_eq!(r.io_usage(), false);
+    /// assert_eq!(r.network(), false);
     /// ```
     pub fn nothing() -> Self {
-        Self::default()
+        Self {
+            kind: false,
+            storage: false,
+            io_usage: false,
+            network: false,
+        }
     }
 
     /// Creates a new `DiskRefreshKind` with every refresh set to true.
@@ -439,18 +483,21 @@ impl DiskRefreshKind {
     /// assert_eq!(r.kind(), true);
     /// assert_eq!(r.storage(), true);
     /// assert_eq!(r.io_usage(), true);
+    /// assert_eq!(r.network(), true);
     /// ```
     pub fn everything() -> Self {
         Self {
             kind: true,
             storage: true,
             io_usage: true,
+            network: true,
         }
     }
 
     impl_get_set!(DiskRefreshKind, kind, with_kind, without_kind);
     impl_get_set!(DiskRefreshKind, storage, with_storage, without_storage);
     impl_get_set!(DiskRefreshKind, io_usage, with_io_usage, without_io_usage);
+    impl_get_set!(DiskRefreshKind, network, with_network, without_network);
 }
 
 #[cfg(test)]
@@ -473,5 +520,37 @@ mod tests {
 
         let disks = crate::Disks::new();
         is_send(&disks);
+    }
+
+    #[test]
+    fn check_disk_refresh_kind() {
+        let r = crate::DiskRefreshKind::default();
+
+        assert!(r.kind());
+        assert!(r.storage());
+        assert!(r.io_usage());
+        assert_eq!(
+            r.network(),
+            cfg!(all(
+                feature = "linux-netdevs",
+                any(target_os = "linux", target_os = "android")
+            ))
+        );
+        assert!(r.without_network().with_network().network());
+        assert!(!r.with_network().without_network().network());
+
+        let r = crate::DiskRefreshKind::nothing();
+
+        assert!(!r.kind());
+        assert!(!r.storage());
+        assert!(!r.io_usage());
+        assert!(!r.network());
+
+        let r = crate::DiskRefreshKind::everything();
+
+        assert!(r.kind());
+        assert!(r.storage());
+        assert!(r.io_usage());
+        assert!(r.network());
     }
 }
