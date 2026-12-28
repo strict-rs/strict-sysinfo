@@ -1,5 +1,25 @@
 # Migration guide
 
+## 0.41 to 0.42
+
+Pass a network selection to `Disks::new_with_refreshed_list(network_disks)` or `Disks::new_with_refreshed_list_specifics(fields, network_disks)`. Use `false` to skip remote mounts, `true` to include them, or `DiskRefreshInclude::default().network_disks` to honor the platform default. The default enables network enumeration on Linux and Android when built with `linux-netdevs`. An unreachable share can block disk enumeration.
+
+For an existing list, pass `DiskRefreshInclude` to `refresh` or `refresh_specifics`. Set `network_disks` instead of calling `DiskRefreshKind::with_network` or `without_network`. Use `remove_not_listed_disks` to remove entries absent from the latest enumeration. `DiskRefreshKind` continues to select kind, storage, and I/O information independently.
+
+The C entry point `sysinfo_disks_refresh` keeps its signature. It uses the platform default and removes missing entries.
+
+## C handles in 0.41.1
+
+Check the results of `sysinfo_init`, `sysinfo_networks_init`, and `sysinfo_disks_init` for null before use. A null result means initialization failed and there is no handle to release. Release each successful handle exactly once through its matching destroy function, including when a later initialization fails. The [C example](examples/simple.c) shows the cleanup order.
+
+## 0.40 to 0.41
+
+Handle `DiskKind::External` and `DiskKind::DiskImage` in exhaustive matches. Binary serializers that encode enum indices must account for the new variant order. The `Unknown` payload now uses index `5`.
+
+`DiskRefreshKind::default()` requests kind, storage, and I/O information. The Linux backend also includes network mounts when built with `linux-netdevs`. Both `Disks::new_with_refreshed_list()` and `Disks::refresh()` use these defaults. Use `DiskRefreshKind::nothing()` for an empty selection.
+
+Use `DiskRefreshKind::default().without_network()` to skip network shares even in builds with `linux-netdevs`. Use `with_network()` to include them at runtime. Pass the selection to `Disks::new_with_refreshed_list_specifics` or `Disks::refresh_specifics`. An unreachable network share can block the call.
+
 ## 0.39 to 0.40
 
 ### Major changes

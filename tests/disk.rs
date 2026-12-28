@@ -8,7 +8,7 @@ use std::path::{Path, PathBuf};
 use std::thread::sleep;
 
 use itertools::Itertools;
-use sysinfo::{DiskKind, DiskRefreshKind, Disks, Error};
+use sysinfo::{DiskKind, DiskRefreshInclude, DiskRefreshKind, Disks, Error};
 
 fn should_skip() -> bool {
     match Disks::new() {
@@ -32,7 +32,7 @@ fn test_disks() {
 
     let mut disks = Disks::new().unwrap();
     assert!(disks.is_empty());
-    disks.refresh(false);
+    disks.refresh(DiskRefreshInclude::default());
     // Sometimes some disks are not retrieved on NetBSD. No clue why...
     if std::env::var("NETBSD_CI").is_ok() {
         return;
@@ -44,6 +44,7 @@ fn test_disks() {
 #[derive(Debug)]
 struct DiskRefreshFailure {
     context: &'static str,
+    selection: DiskRefreshInclude,
     refreshes: DiskRefreshKind,
     disks: Result<Disks, Error>,
 }
@@ -52,8 +53,8 @@ impl std::fmt::Display for DiskRefreshFailure {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         write!(
             f,
-            "{} with {:?} yielded {:?}",
-            self.context, self.refreshes, self.disks
+            "{} with {:?} and {:?} yielded {:?}",
+            self.context, self.selection, self.refreshes, self.disks
         )
     }
 }
@@ -78,24 +79,32 @@ fn test_disk_refresh_kind() -> Result<(), DiskRefreshFailure> {
         let refreshes = setters
             .into_iter()
             .fold(DiskRefreshKind::nothing(), |kind, set| set(kind));
-        verify_disk_refresh(
-            refreshes,
-            Disks::new_with_refreshed_list_specifics(refreshes),
-            "initial disk enumeration",
-        )?;
-        let refreshed = Disks::new_with_refreshed_list_specifics(DiskRefreshKind::nothing()).map(
-            |mut disks| {
-                disks.refresh_specifics(false, refreshes);
-                disks
-            },
-        );
-        verify_disk_refresh(refreshes, refreshed, "incremental disk refresh")?;
+        for network_disks in [false, true] {
+            let selection = DiskRefreshInclude {
+                network_disks,
+                remove_not_listed_disks: false,
+            };
+            verify_disk_refresh(
+                selection,
+                refreshes,
+                Disks::new_with_refreshed_list_specifics(refreshes, network_disks),
+                "initial disk enumeration",
+            )?;
+            let refreshed =
+                Disks::new_with_refreshed_list_specifics(DiskRefreshKind::nothing(), network_disks)
+                    .map(|mut disks| {
+                        disks.refresh_specifics(selection, refreshes);
+                        disks
+                    });
+            verify_disk_refresh(selection, refreshes, refreshed, "incremental disk refresh")?;
+        }
     }
     Ok(())
 }
 
 /// Check enumeration-derived classification and fields controlled by refresh selection.
 fn verify_disk_refresh(
+    selection: DiskRefreshInclude,
     refreshes: DiskRefreshKind,
     disks: Result<Disks, Error>,
     context: &'static str,
@@ -108,11 +117,11 @@ fn verify_disk_refresh(
                     .into_iter()
                     .any(|file_system| disk.file_system() == file_system);
             if network_mount {
-                cfg!(feature = "linux-netdevs") && disk.kind() == DiskKind::Network
-            } else if refreshes.kind() {
-                !linux_backend || disk.kind() != DiskKind::Network
+                selection.network_disks && disk.kind() == DiskKind::Network
+            } else if disk.kind() == DiskKind::Network {
+                !linux_backend && selection.network_disks
             } else {
-                disk.kind() == DiskKind::Unknown(-1)
+                refreshes.kind() || disk.kind() == DiskKind::Unknown(-1)
             }
         });
         // Native kind probes can be unavailable on these targets.
@@ -146,6 +155,7 @@ fn verify_disk_refresh(
     } else {
         Err(DiskRefreshFailure {
             context,
+            selection,
             refreshes,
             disks,
         })
@@ -168,7 +178,7 @@ fn test_disks_usage() {
         return;
     }
 
-    let mut disks = Disks::new_with_refreshed_list().unwrap();
+    let mut disks = Disks::new_with_refreshed_list(false).unwrap();
 
     let path = match std::env::var("CARGO_TARGET_DIR") {
         Ok(p) => Path::new(&p).join("data.tmp"),
@@ -185,7 +195,10 @@ fn test_disks_usage() {
 
     // Wait a bit just in case
     sleep(std::time::Duration::from_millis(500));
-    disks.refresh(false);
+    disks.refresh(DiskRefreshInclude {
+        network_disks: false,
+        remove_not_listed_disks: false,
+    });
 
     // Depending on the OS and how disks are configured, the disk usage may be the exact same
     // across multiple disks. To account for this, collect the disk usages and dedup.
@@ -202,4 +215,51 @@ fn test_disks_usage() {
     // written_bytes should have increased by about 10mb, but this is not fully reliable in CI Linux. For now,
     // just verify the number is non-zero.
     assert!(written_bytes > 0);
+}
+
+// `Disk::refresh_specifics` used to return the values read when the disk was listed, forever.
+#[test]
+#[cfg(all(target_os = "macos", not(feature = "apple-sandbox")))]
+fn test_disk_refresh_available_space() {
+    if should_skip() {
+        return;
+    }
+
+    // Removes the file even if the test fails.
+    struct TempFile(PathBuf);
+    impl Drop for TempFile {
+        fn drop(&mut self) {
+            let _ = remove_file(&self.0);
+        }
+    }
+
+    let dir = match std::env::var("CARGO_TARGET_DIR") {
+        Ok(p) => PathBuf::from(p),
+        _ => PathBuf::from("target"),
+    };
+    let path = dir
+        .canonicalize()
+        .expect("failed to canonicalize target directory")
+        .join(format!("available_space_{}.tmp", std::process::id()));
+
+    let storage = DiskRefreshKind::nothing().with_storage();
+    let mut disks = Disks::new_with_refreshed_list_specifics(storage, false).unwrap();
+    let disk = disks
+        .iter_mut()
+        .filter(|disk| path.starts_with(disk.mount_point()))
+        .max_by_key(|disk| disk.mount_point().as_os_str().len())
+        .expect("no disk holds the target directory");
+    assert!(disk.refresh_specifics(storage));
+    let before = disk.available_space();
+
+    let file = TempFile(path);
+    let mut f = File::create(&file.0).expect("failed to create temporary file");
+    f.write_all(&[1u8; 100]).unwrap();
+    f.sync_all().unwrap();
+    sleep(std::time::Duration::from_millis(500));
+
+    assert!(disk.refresh_specifics(storage));
+    // Other processes use the disk too, so the exact difference can't be checked, only that the
+    // value isn't the one read before.
+    assert_ne!(disk.available_space(), before);
 }

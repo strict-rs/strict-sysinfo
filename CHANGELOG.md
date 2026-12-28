@@ -1,3 +1,28 @@
+# 0.42.0
+
+ * Separate network mount selection and removal of missing disks from per-disk refresh fields. See the [migration guide](migration_guide.md#041-to-042).
+ * Apply `linux-netdevs` to the default selection on Linux and Android, including C callers. Explicit Rust selections take precedence.
+
+# 0.41.1
+
+ * Return a handle to the initialized object from `sysinfo_init` and `sysinfo_networks_init`. Return null on initialization failure, as `sysinfo_disks_init` does.
+ * Check each handle in the C example, release the system if network initialization fails, and free returned strings after displaying them.
+ * Export the motherboard vendor lookup under the name declared by the C header while preserving the existing symbol.
+ * Report zero CPU samples when an allocation fails or the count exceeds the C output type.
+
+# 0.41.0
+
+ * Add `DiskKind::External` and `DiskKind::DiskImage` to disk classification and serialization.
+ * Select network mounts per refresh and retain `linux-netdevs` for the Linux default.
+ * Refresh macOS disk space, process arguments, environment data, and CPU samples.
+ * Update Unix process waits, open file limits, and Linux boot time reporting.
+
+# 0.40.9
+
+ * Publish the upgrade build through `cargo-upgrade`.
+ * Run source checks against the library, examples, and tests shipped in the package.
+ * Keep the independent benchmark, platform fixture, and extension runner private.
+
 # 0.40.5
 
  * macOS: Fix build on older macOS versions.

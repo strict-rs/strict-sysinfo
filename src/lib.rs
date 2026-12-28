@@ -78,7 +78,7 @@ cfg_select! {
 #[cfg(feature = "component")]
 pub use crate::common::component::{Component, Components};
 #[cfg(feature = "disk")]
-pub use crate::common::disk::{Disk, DiskKind, DiskRefreshKind, Disks};
+pub use crate::common::disk::{Disk, DiskKind, DiskRefreshInclude, DiskRefreshKind, Disks};
 #[cfg(feature = "gpu")]
 pub use crate::common::gpu::{Gpu, Gpus, PCI};
 #[cfg(feature = "network")]
@@ -186,6 +186,8 @@ use sysinfo::", stringify!($imports), r";
         Disk,
         Disks,
         DiskKind,
+        DiskRefreshInclude,
+        DiskRefreshKind,
     );
 
     #[cfg(not(feature = "component"))]
@@ -347,7 +349,7 @@ mod test {
         #[cfg(feature = "component")]
         require_send_sync::<(Component, Components)>();
         #[cfg(feature = "disk")]
-        require_send_sync::<(Disk, Disks, DiskKind, DiskRefreshKind)>();
+        require_send_sync::<(Disk, Disks, DiskKind, DiskRefreshInclude, DiskRefreshKind)>();
         #[cfg(any(feature = "disk", feature = "system"))]
         require_send_sync::<DiskUsage>();
         #[cfg(feature = "network")]

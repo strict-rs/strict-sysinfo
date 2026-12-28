@@ -1,7 +1,7 @@
 // Take a look at the license at the top of the repository in the LICENSE file.
 
 use crate::sys::utils::{get_all_utf8_data, to_cpath};
-use crate::{Disk, DiskKind, DiskRefreshKind, DiskUsage, DisksInner, Error};
+use crate::{Disk, DiskKind, DiskRefreshInclude, DiskRefreshKind, DiskUsage, DisksInner, Error};
 
 use libc::statvfs;
 use std::collections::HashMap;
@@ -177,16 +177,30 @@ impl DisksInner {
 
     pub(crate) fn refresh_specifics(
         &mut self,
-        remove_not_listed_disks: bool,
+        refresh_include: DiskRefreshInclude,
+        refresh_kind: DiskRefreshKind,
+    ) {
+        self.refresh_from_mounts(
+            &get_all_utf8_data("/proc/mounts", 16_385).unwrap_or_default(),
+            refresh_include,
+            refresh_kind,
+        );
+    }
+
+    fn refresh_from_mounts(
+        &mut self,
+        mounts: &str,
+        refresh_include: DiskRefreshInclude,
         refresh_kind: DiskRefreshKind,
     ) {
         get_all_list(
             &mut self.disks,
-            &get_all_utf8_data("/proc/mounts", 16_385).unwrap_or_default(),
+            mounts,
+            refresh_include.network_disks,
             refresh_kind,
         );
 
-        if remove_not_listed_disks {
+        if refresh_include.remove_not_listed_disks {
             self.disks.retain_mut(|disk| {
                 if !disk.inner.updated {
                     return false;
@@ -309,7 +323,7 @@ fn find_type_for_device_name(device_name: &OsStr) -> DiskKind {
         .canonicalize()
         .unwrap_or(device_sysfs_path.clone());
 
-    //  partitions (sdX, nvmeXnYpZ, etc.)
+    // partitions (sdX, nvmeXnYpZ, etc.)
     if device_sysfs_path.join("partition").exists() {
         //  The path behind symlink has hierarchy (e.g. /sys/devices/${some_path}/sda/sda1)
         let Some(parent) = device_sysfs_real_path.parent() else {
@@ -317,6 +331,31 @@ fn find_type_for_device_name(device_name: &OsStr) -> DiskKind {
         };
 
         device_sysfs_real_path = parent.to_path_buf();
+    }
+
+    // The loop device is used to mount files as block devices.
+    if device_sysfs_real_path.join("loop/backing_file").exists() {
+        return DiskKind::DiskImage;
+    }
+
+    // `/sys/devices` has hierarchy
+    let mut current_sysfs_path = device_sysfs_real_path.clone();
+    loop {
+        if let Ok(subsystem) = current_sysfs_path.join("subsystem").read_link()
+            && let Some(filename) = subsystem.file_name()
+            && matches!(
+                filename.to_string_lossy().as_ref(),
+                "firewire" | "mmc" | "pcmcia" | "sdio" | "usb"
+            )
+        {
+            return DiskKind::External;
+        }
+
+        let Some(parent) = current_sysfs_path.parent() else {
+            // reached root
+            break;
+        };
+        current_sysfs_path = parent.to_path_buf();
     }
 
     let rotational_path = device_sysfs_real_path.join("queue/rotational");
@@ -338,7 +377,12 @@ fn find_type_for_device_name(device_name: &OsStr) -> DiskKind {
     }
 }
 
-fn get_all_list(container: &mut Vec<Disk>, content: &str, refresh_kind: DiskRefreshKind) {
+fn get_all_list(
+    container: &mut Vec<Disk>,
+    content: &str,
+    network_disks: bool,
+    refresh_kind: DiskRefreshKind,
+) {
     // The goal of this array is to list all removable devices (the ones whose name starts with
     // "usb-").
     let removable_entries = match fs::read_dir("/dev/disk/by-id/") {
@@ -398,7 +442,7 @@ fn get_all_list(container: &mut Vec<Disk>, content: &str, refresh_kind: DiskRefr
                 => true,
                 "tmpfs" => !cfg!(feature = "linux-tmpfs"),
                 // calling statvfs on a mounted CIFS or NFS or through autofs may hang, when they are mounted with option: hard
-                "cifs" | "nfs" | "nfs4" | "autofs" => !cfg!(feature = "linux-netdevs"),
+                "cifs" | "nfs" | "nfs4" | "autofs" => !network_disks,
                 _ => false,
             };
 
@@ -421,12 +465,9 @@ fn get_all_list(container: &mut Vec<Disk>, content: &str, refresh_kind: DiskRefr
             continue;
         }
 
-        //  `cifs` includes SMB1 (CIFS), SMB2 and SMB3
-        let type_ = if matches!(fs_vfstype, "cifs" | "nfs" | "nfs4") {
-            DiskKind::Network
-        } else {
-            //  Will be updated in `new_disk`
-            DiskKind::Unknown(-1)
+        let type_ = match fs_vfstype {
+            "cifs" | "nfs" | "nfs4" => DiskKind::Network, //  `cifs` includes SMB1 (CIFS), SMB2 and SMB3
+            _ => DiskKind::Unknown(-1),                   //  Will be updated in `new_disk`
         };
 
         container.push(new_disk(
@@ -526,8 +567,50 @@ fn disk_stats_inner(content: &str) -> HashMap<String, DiskStat> {
 
 #[cfg(test)]
 mod test {
-    use super::{DiskStat, disk_stats_inner};
+    use super::{
+        DiskKind, DiskRefreshInclude, DiskRefreshKind, DiskStat, DisksInner, disk_stats_inner,
+    };
     use std::collections::HashMap;
+
+    #[test]
+    fn network_enumeration_is_independent_of_probing_and_removal() -> Result<(), crate::Error> {
+        let mounts = "/dev/example /local ext4 rw 0 0\nserver:/one /one nfs rw 0 0\nserver:/two /two nfs4 rw 0 0\n//server/three /three cifs rw 0 0";
+        let fields = DiskRefreshKind::nothing();
+        let mut disks = DisksInner::new()?;
+        let mut selection = DiskRefreshInclude::default();
+        disks.refresh_from_mounts(mounts, selection, fields);
+        assert_eq!(
+            disks.list().len(),
+            if cfg!(feature = "linux-netdevs") {
+                4
+            } else {
+                1
+            }
+        );
+
+        selection.network_disks = true;
+        disks.refresh_from_mounts(mounts, selection, fields);
+        let kinds: Vec<_> = disks.list().iter().map(crate::Disk::kind).collect();
+        assert_eq!(
+            kinds,
+            [
+                DiskKind::Unknown(-1),
+                DiskKind::Network,
+                DiskKind::Network,
+                DiskKind::Network
+            ]
+        );
+
+        selection.network_disks = false;
+        disks.refresh_from_mounts(mounts, selection, fields);
+        assert_eq!(disks.list().len(), 4);
+        selection.remove_not_listed_disks = true;
+        disks.refresh_from_mounts(mounts, selection, fields);
+        assert!(
+            matches!(disks.list(), [disk] if disk.mount_point() == std::path::Path::new("/local"))
+        );
+        Ok(())
+    }
 
     #[test]
     fn test_disk_stat_parsing() {

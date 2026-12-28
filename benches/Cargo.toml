@@ -22,3 +22,7 @@ user = ["sysinfo/user"]
 [[bench]]
 name = "basic"
 path = "basic.rs"
+
+[patch.crates-io]
+proc-macro2 = { version = "1.0.113", registry = "cargo-upgrade" }
+quote = { version = "1.0.50", registry = "cargo-upgrade" }

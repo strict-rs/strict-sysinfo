@@ -11,7 +11,9 @@ extern "C" {
 #endif
 
 typedef void* CSystem;
+/* Process handles borrow their system until its next refresh or destruction. */
 typedef const void* CProcess;
+/* An absent string is NULL. Release returned strings with sysinfo_rstring_free. */
 typedef const char* RString;
 typedef void* CNetworks;
 typedef void* CDisks;
@@ -23,6 +25,8 @@ typedef pid_t PID;
 #endif
 
 
+/* Each initializer returns NULL on failure. Only pass live, non-NULL handles
+ * to the matching API and release each one exactly once with its destroy function. */
 CSystem     sysinfo_init(void);
 void        sysinfo_destroy(CSystem system);
 CNetworks   sysinfo_networks_init(void);
@@ -48,6 +52,9 @@ size_t      sysinfo_used_swap(CSystem system);
 bool        sysinfo_cgroup_limits(CSystem system, size_t *total_memory,
                                  size_t *free_memory, size_t *free_swap, size_t *rss);
 
+/* Pass a pointer to a NULL buffer for allocation and release it with free().
+ * A reused buffer must hold the current CPU count. length is output only.
+ * An empty sample or failed allocation leaves the buffer unchanged and writes zero. */
 void        sysinfo_cpus_usage(CSystem system, unsigned int *length, float **cpus);
 
 size_t      sysinfo_processes(CSystem system, bool (*fn_pointer)(PID, CProcess, void*),

@@ -74,7 +74,7 @@ if let Ok(mut sys) = System::new_all() {
 
 // We display all disks' information:
 println!("=> disks:");
-if let Ok(disks) = Disks::new_with_refreshed_list() {
+if let Ok(disks) = Disks::new_with_refreshed_list(false) {
     for disk in &disks {
         println!("{disk:?}");
     }
