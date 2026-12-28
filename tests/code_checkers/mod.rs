@@ -8,26 +8,27 @@ mod utils;
 use std::path::Path;
 use utils::TestResult;
 
-#[allow(clippy::type_complexity)]
-const CHECKS: &[(fn(&str, &Path) -> TestResult, &[&str])] = &[
-    (headers::check_license_header, &["src", "tests", "examples"]),
+/// Source directories shared by the checkout and the published crate.
+const SOURCE_DIRS: &[&str] = &["src", "tests", "examples"];
+
+type SourceCheck = fn(&str, &Path) -> TestResult;
+
+const CHECKS: &[(SourceCheck, &[&str])] = &[
+    (headers::check_license_header, SOURCE_DIRS),
     (signals::check_signals, &["src"]),
     (docs::check_docs, &["src"]),
 ];
 
 fn handle_tests(res: &mut [TestResult]) {
-    utils::read_dirs(
-        &["benches", "examples", "src", "tests"],
-        &mut |p: &Path, c: &str| {
-            if let Some(first) = p.iter().next().and_then(|first| first.to_str()) {
-                for (pos, (check, filter)) in CHECKS.iter().enumerate() {
-                    if filter.contains(&first) {
-                        res[pos] += check(c, p);
-                    }
+    utils::read_dirs(SOURCE_DIRS, &mut |p: &Path, c: &str| {
+        if let Some(first) = p.iter().next().and_then(|first| first.to_str()) {
+            for (result, (check, filter)) in res.iter_mut().zip(CHECKS) {
+                if filter.contains(&first) {
+                    *result += check(c, p);
                 }
             }
-        },
-    );
+        }
+    });
 }
 
 #[test]

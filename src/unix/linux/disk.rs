@@ -309,7 +309,7 @@ fn find_type_for_device_name(device_name: &OsStr) -> DiskKind {
         .canonicalize()
         .unwrap_or(device_sysfs_path.clone());
 
-    //  partitions (sdX, nvmeXnYpZ, etc.)
+    // partitions (sdX, nvmeXnYpZ, etc.)
     if device_sysfs_path.join("partition").exists() {
         //  The path behind symlink has hierarchy (e.g. /sys/devices/${some_path}/sda/sda1)
         let Some(parent) = device_sysfs_real_path.parent() else {
@@ -317,6 +317,31 @@ fn find_type_for_device_name(device_name: &OsStr) -> DiskKind {
         };
 
         device_sysfs_real_path = parent.to_path_buf();
+    }
+
+    // The loop device is used to mount files as block devices.
+    if device_sysfs_real_path.join("loop/backing_file").exists() {
+        return DiskKind::DiskImage;
+    }
+
+    // `/sys/devices` has hierarchy
+    let mut current_sysfs_path = device_sysfs_real_path.clone();
+    loop {
+        if let Ok(subsystem) = current_sysfs_path.join("subsystem").read_link()
+            && let Some(filename) = subsystem.file_name()
+            && matches!(
+                filename.to_string_lossy().as_ref(),
+                "firewire" | "mmc" | "pcmcia" | "sdio" | "usb"
+            )
+        {
+            return DiskKind::External;
+        }
+
+        let Some(parent) = current_sysfs_path.parent() else {
+            // reached root
+            break;
+        };
+        current_sysfs_path = parent.to_path_buf();
     }
 
     let rotational_path = device_sysfs_real_path.join("queue/rotational");
@@ -398,7 +423,7 @@ fn get_all_list(container: &mut Vec<Disk>, content: &str, refresh_kind: DiskRefr
                 => true,
                 "tmpfs" => !cfg!(feature = "linux-tmpfs"),
                 // calling statvfs on a mounted CIFS or NFS or through autofs may hang, when they are mounted with option: hard
-                "cifs" | "nfs" | "nfs4" | "autofs" => !cfg!(feature = "linux-netdevs"),
+                "cifs" | "nfs" | "nfs4" | "autofs" => !refresh_kind.network(),
                 _ => false,
             };
 
@@ -421,12 +446,9 @@ fn get_all_list(container: &mut Vec<Disk>, content: &str, refresh_kind: DiskRefr
             continue;
         }
 
-        //  `cifs` includes SMB1 (CIFS), SMB2 and SMB3
-        let type_ = if matches!(fs_vfstype, "cifs" | "nfs" | "nfs4") {
-            DiskKind::Network
-        } else {
-            //  Will be updated in `new_disk`
-            DiskKind::Unknown(-1)
+        let type_ = match fs_vfstype {
+            "cifs" | "nfs" | "nfs4" => DiskKind::Network, //  `cifs` includes SMB1 (CIFS), SMB2 and SMB3
+            _ => DiskKind::Unknown(-1),                   //  Will be updated in `new_disk`
         };
 
         container.push(new_disk(

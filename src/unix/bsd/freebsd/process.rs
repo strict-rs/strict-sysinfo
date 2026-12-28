@@ -2,10 +2,10 @@
 
 use crate::{DiskUsage, Gid, Pid, Process, ProcessRefreshKind, ProcessStatus, Uid};
 
+use super::utils::{WrapMap, get_sys_value_str, get_sysctl_raw};
+use libc::RLIM_INFINITY;
 use std::ffi::OsString;
 use std::path::PathBuf;
-
-use super::utils::{WrapMap, get_sys_value_str, get_sysctl_raw};
 
 #[doc(hidden)]
 impl From<libc::c_char> for ProcessStatus {
@@ -68,7 +68,7 @@ impl ProcessInner {
             libc::CTL_KERN,
             libc::KERN_PROC,
             libc::KERN_PROC_FILEDESC,
-            self.pid.0 as _,
+            self.pid.0,
         ];
         let mut len = 0;
         unsafe {
@@ -76,34 +76,70 @@ impl ProcessInner {
                 sysinfo_debug!("Failed to query `open_files` info");
                 return None;
             }
+            // Like FreeBSD's kinfo_getfile, reserve a third more for descriptors opened
+            // between calls. Pass the allocated size to the kernel.
+            len = len.checked_add(len / 3)?;
             let Some(data) = AllocatedPtr::<()>::new(len) else {
                 sysinfo_debug!("Failed to allocate memory to get `open_files` info");
                 return None;
             };
-            // No clue why, it's done this way in `freebsd/lib/libutil/kinfo_getfile.c` so I suppose
-            // they have a good reason...
-            len = len * 4 / 3;
             if get_sysctl_raw(mib, data.0, &mut len).is_none() {
                 sysinfo_debug!("Couldn't retrieve `open_files` data");
                 return None;
             }
-            let mut current = data.0;
-            let end = current.byte_add(len);
-            let mut count = 0;
-            while current < end {
-                let t = current as *mut libc::kinfo_file;
-                if t.is_null() || (*t).kf_structsize == 0 {
-                    break;
+            // Only the prefix through kf_fd is needed. Records vary in length.
+            const HEADER: usize =
+                std::mem::offset_of!(libc::kinfo_file, kf_fd) + size_of::<libc::c_int>();
+            let mut current = data.0.cast::<libc::kinfo_file>();
+            let mut count = 0_usize;
+            while len >= HEADER {
+                let size =
+                    usize::try_from((&raw const (*current).kf_structsize).read_unaligned()).ok()?;
+                if !(HEADER..=len).contains(&size) {
+                    return None;
                 }
-                current = current.byte_add((*t).kf_structsize as _);
-                count += 1;
+                // Negative descriptor numbers represent the working directory, executable,
+                // controlling terminal, and other kernel references.
+                if (&raw const (*current).kf_fd).read_unaligned() >= 0 {
+                    count = count.checked_add(1)?;
+                }
+                current = current.byte_add(size);
+                len = len.checked_sub(size)?;
             }
-            Some(count)
+            (len == 0).then_some(count)
         }
     }
 
     pub(crate) fn open_files_limit(&self) -> Option<usize> {
-        crate::System::open_files_limit().ok()
+        let mib = &[
+            libc::CTL_KERN,
+            libc::KERN_PROC,
+            libc::KERN_PROC_RLIMIT,
+            self.pid.0 as _,
+            libc::RLIMIT_NOFILE as _,
+        ];
+
+        let mut limit = std::mem::MaybeUninit::<libc::rlimit>::uninit();
+        let mut len = std::mem::size_of::<libc::rlimit>();
+
+        unsafe {
+            if get_sysctl_raw(mib, limit.as_mut_ptr() as _, &mut len).is_none() {
+                sysinfo_debug!("Failed to retrieve `open_files_limit` info");
+                return None;
+            }
+            if len != std::mem::size_of::<libc::rlimit>() {
+                sysinfo_debug!("Unexpected size for `open_files_limit` data");
+                return None;
+            }
+
+            let limit = limit.assume_init().rlim_cur;
+
+            if limit != RLIM_INFINITY {
+                Some(usize::try_from(limit).unwrap_or(usize::MAX))
+            } else {
+                crate::System::open_files_limit().ok()
+            }
+        }
     }
 }
 

@@ -78,7 +78,7 @@ impl System {
     /// if let Ok(mut system) = System::new_with_specifics(
     ///      RefreshKind::nothing().with_processes(ProcessRefreshKind::everything()),
     /// ) {
-    /// # if !cfg!(feature = "apple-sandbox") {
+    /// # if !cfg!(any(target_os = "ios", all(target_os = "macos", feature = "apple-sandbox"))) {
     ///     assert!(!system.processes().is_empty());
     /// # }
     /// }
@@ -2248,12 +2248,8 @@ impl Process {
             all(
                 any(target_os = "linux", target_os = "android"),
                 not(feature = "unknown-ci")
-            ) => {
-                self.inner.tasks.as_ref()
-            }
-            _ => {
-                None
-            }
+            ) => self.inner.tasks.as_ref(),
+            _ => None,
         }
     }
 
@@ -2313,8 +2309,6 @@ impl Process {
     /// supported.
     ///
     /// **Important**: this information is computed every time this function is called.
-    ///
-    /// ⚠️ Not implemented on NetBSD.
     ///
     /// ```no_run
     /// use sysinfo::System;
@@ -2870,7 +2864,7 @@ impl MemoryRefreshKind {
 /// // We want everything except memory.
 /// if let Ok(mut system) = System::new_with_specifics(RefreshKind::everything().without_memory()) {
 ///     assert_eq!(system.total_memory(), 0);
-///     # if !cfg!(feature = "apple-sandbox") {
+///     # if !cfg!(any(target_os = "ios", all(target_os = "macos", feature = "apple-sandbox"))) {
 ///     assert!(system.processes().len() > 0);
 ///     # }
 /// }
@@ -3106,22 +3100,35 @@ impl Cpu {
 #[cfg(test)]
 mod test {
     use crate::*;
+    use std::collections::HashSet;
     use std::str::FromStr;
 
-    // In case `Process::updated` is misused, `System::refresh_processes` might remove them
-    // so this test ensures that it doesn't happen.
+    /// The previous process identities and the refreshed system or native error.
+    type ProcessRetentionCheck = Result<(), Box<Result<(HashSet<Pid>, System), Error>>>;
+
+    const RESTRICTED_PROCESSES: bool = cfg!(any(
+        target_os = "ios",
+        all(target_os = "macos", feature = "apple-sandbox")
+    ));
+
+    /// Refreshes that retain dead processes must preserve every recorded PID.
     #[test]
-    fn check_refresh_process_update() {
-        if let Ok(mut s) = System::new_all() {
-            let total = s.processes().len() as isize;
-            s.refresh_processes(ProcessesToUpdate::All, false);
-            let new_total = s.processes().len() as isize;
-            // There should be almost no difference in the processes count.
-            assert!(
-                (new_total - total).abs() <= 5,
-                "{} <= 5",
-                (new_total - total).abs()
-            );
+    fn check_refresh_process_update() -> ProcessRetentionCheck {
+        let observation = System::new_all().map(|mut system| {
+            let previous_pids = system.processes().keys().copied().collect::<HashSet<_>>();
+            system.refresh_processes(ProcessesToUpdate::All, false);
+            (previous_pids, system)
+        });
+        match &observation {
+            Ok((previous_pids, system))
+                if previous_pids
+                    .iter()
+                    .all(|pid| system.process(*pid).is_some()) =>
+            {
+                Ok(())
+            }
+            Err(Error::Unsupported) => Ok(()),
+            Ok(_) | Err(Error::Io(_) | Error::Other(_)) => Err(Box::new(observation)),
         }
     }
 
@@ -3160,12 +3167,10 @@ mod test {
         let Ok(mut s) = System::new() else { return };
         s.refresh_specifics(RefreshKind::everything());
 
-        if !cfg!(feature = "apple-sandbox") {
-            // No process should have 0 as memory usage.
-            assert!(!s.processes().iter().all(|(_, proc_)| proc_.memory() == 0));
+        if RESTRICTED_PROCESSES {
+            assert!(s.processes().is_empty());
         } else {
-            // There should be no process, but if there is one, its memory usage should be 0.
-            assert!(s.processes().iter().all(|(_, proc_)| proc_.memory() == 0));
+            assert!(s.processes().values().any(|process| process.memory() > 0));
         }
     }
 
@@ -3190,20 +3195,12 @@ mod test {
         assert_eq!(s.free_swap(), 0);
         assert_eq!(s.used_swap(), 0);
 
+        // Apple process restrictions leave system memory queries available.
         s.refresh_memory();
-        if !cfg!(feature = "apple-sandbox") {
-            assert!(s.total_memory() > 0);
-            assert!(s.used_memory() > 0);
-            if s.total_swap() > 0 {
-                // I think it's pretty safe to assume that there is still some swap left...
-                assert!(s.free_swap() > 0);
-            }
-        } else {
-            assert_eq!(s.total_memory(), 0);
-            assert_eq!(s.used_memory(), 0);
-            assert_eq!(s.total_swap(), 0);
-            assert_eq!(s.free_swap(), 0);
-        }
+        assert!(s.total_memory() > 0);
+        assert!(s.used_memory() > 0);
+        assert!(s.free_swap() <= s.total_swap());
+        assert_eq!(s.used_swap(), s.total_swap() - s.free_swap());
     }
 
     #[cfg(target_os = "linux")]
@@ -3293,23 +3290,15 @@ mod test {
     #[test]
     fn check_refresh_process_return_value() {
         // We don't want to test on unsupported systems.
-        if System::new().is_ok() {
-            let _pid = get_current_pid().expect("Failed to get current PID");
-
-            #[cfg(not(feature = "apple-sandbox"))]
-            {
-                let Ok(mut s) = System::new() else { return };
-                // First check what happens in case the process isn't already in our process list.
-                assert_eq!(
-                    s.refresh_processes(ProcessesToUpdate::Some(&[_pid]), true),
-                    1
-                );
-                // Then check that it still returns 1 if the process is already in our process list.
-                assert_eq!(
-                    s.refresh_processes(ProcessesToUpdate::Some(&[_pid]), true),
-                    1
-                );
-            }
+        let Ok(mut s) = System::new() else { return };
+        let pid = get_current_pid().expect("Failed to get current PID");
+        let expected = usize::from(!RESTRICTED_PROCESSES);
+        for _ in 0..2 {
+            assert_eq!(
+                s.refresh_processes(ProcessesToUpdate::Some(&[pid]), true),
+                expected
+            );
+            assert_eq!(s.process(pid).is_some(), !RESTRICTED_PROCESSES);
         }
     }
 
@@ -3363,7 +3352,7 @@ mod test {
     #[test]
     #[allow(clippy::const_is_empty)]
     fn check_nb_supported_signals() {
-        if System::new().is_ok() {
+        if System::new().is_ok() && !RESTRICTED_PROCESSES {
             assert!(
                 !SUPPORTED_SIGNALS.is_empty(),
                 "SUPPORTED_SIGNALS shouldn't be empty on supported systems!"

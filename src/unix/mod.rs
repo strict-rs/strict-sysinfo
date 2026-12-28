@@ -12,12 +12,12 @@ cfg_select! {
         pub(crate) mod linux;
         pub(crate) use linux as sys;
 
-        #[cfg(target_os = "linux")]
-        #[allow(unused_imports)]
-        pub(crate) use libc::__errno_location as libc_errno;
         #[cfg(target_os = "android")]
         #[allow(unused_imports)]
         pub(crate) use libc::__errno as libc_errno;
+        #[cfg(target_os = "linux")]
+        #[allow(unused_imports)]
+        pub(crate) use libc::__errno_location as libc_errno;
     }
     any(target_os = "freebsd", target_os = "netbsd") => {
         pub(crate) mod bsd;

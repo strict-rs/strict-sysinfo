@@ -1,10 +1,5 @@
 // Take a look at the license at the top of the repository in the LICENSE file.
 
-#[cfg(feature = "disk")]
-use windows::Win32::Storage::FileSystem::{
-    CreateFileW, FILE_ACCESS_RIGHTS, FILE_SHARE_READ, FILE_SHARE_WRITE, OPEN_EXISTING,
-};
-
 #[cfg(any(feature = "user", feature = "system"))]
 pub(crate) unsafe fn to_utf8_str(p: windows::core::PWSTR) -> String {
     if p.is_null() {
@@ -21,8 +16,8 @@ pub(crate) unsafe fn to_utf8_str(p: windows::core::PWSTR) -> String {
 
 cfg_select! {
     any(feature = "disk", feature = "system") => {
-        use windows::Win32::Foundation::{CloseHandle, HANDLE};
         use std::ops::Deref;
+        use windows::Win32::Foundation::{CloseHandle, HANDLE};
 
         pub(crate) struct HandleWrapper(pub(crate) HANDLE);
 
@@ -39,18 +34,22 @@ cfg_select! {
             #[cfg(feature = "disk")]
             pub(crate) unsafe fn new_from_file(
                 drive_name: &[u16],
-                open_rights: FILE_ACCESS_RIGHTS,
+                open_rights: windows::Win32::Storage::FileSystem::FILE_ACCESS_RIGHTS,
+                share_mode: windows::Win32::Storage::FileSystem::FILE_SHARE_MODE,
+                flags_and_attributes: windows::Win32::Storage::FileSystem::FILE_FLAGS_AND_ATTRIBUTES,
             ) -> Option<Self> {
                 let lpfilename = windows::core::PCWSTR::from_raw(drive_name.as_ptr());
-                let handle = unsafe { CreateFileW(
-                    lpfilename,
-                    open_rights.0,
-                    FILE_SHARE_READ | FILE_SHARE_WRITE,
-                    None,
-                    OPEN_EXISTING,
-                    Default::default(),
-                    Some(HANDLE::default()),
-                ) }
+                let handle = unsafe {
+                    windows::Win32::Storage::FileSystem::CreateFileW(
+                        lpfilename,
+                        open_rights.0,
+                        share_mode,
+                        None,
+                        windows::Win32::Storage::FileSystem::OPEN_EXISTING,
+                        flags_and_attributes,
+                        Some(HANDLE::default()),
+                    )
+                }
                 .ok()?;
                 if handle.is_invalid() {
                     sysinfo_debug!(
@@ -83,12 +82,15 @@ cfg_select! {
 
 cfg_select! {
     feature = "system" => {
-        use windows::Win32::System::SystemInformation::{FIRMWARE_TABLE_PROVIDER, GetSystemFirmwareTable};
         use super::ffi::SMBIOSType;
+        use windows::Win32::System::SystemInformation::{
+            FIRMWARE_TABLE_PROVIDER, GetSystemFirmwareTable,
+        };
 
         // Get the SMBIOS table using the WinAPI.
         pub(crate) fn get_smbios_table() -> Option<Vec<u8>> {
-            const PROVIDER: FIRMWARE_TABLE_PROVIDER = FIRMWARE_TABLE_PROVIDER(u32::from_be_bytes(*b"RSMB"));
+            const PROVIDER: FIRMWARE_TABLE_PROVIDER =
+                FIRMWARE_TABLE_PROVIDER(u32::from_be_bytes(*b"RSMB"));
 
             let size = unsafe { GetSystemFirmwareTable(PROVIDER, 0, None) };
             if size == 0 {
@@ -109,7 +111,10 @@ cfg_select! {
         // Returns a part of struct with its associated strings.
         // The parsing format is described here: https://wiki.osdev.org/System_Management_BIOS
         // and here: https://www.dmtf.org/sites/default/files/standards/documents/DSP0134_3.6.0.pdf
-        pub(crate) fn parse_smbios<T: SMBIOSType>(table: &[u8], number: u8) -> Option<(T, Vec<&str>)> {
+        pub(crate) fn parse_smbios<T: SMBIOSType>(
+            table: &[u8],
+            number: u8,
+        ) -> Option<(T, Vec<&str>)> {
             // Skip SMBIOS types until type `number` is reached.
             // All indexes provided by the structure start at 1.
             // If the index is 0, the value has not been filled in.
@@ -151,7 +156,8 @@ cfg_select! {
 
             // As said in the SMBIOS 3 standard: https://www.dmtf.org/sites/default/files/standards/documents/DSP0134_3.6.0.pdf,
             // the strings are necessarily in UTF-8. But sometimes virtual machines may return non-compliant data.
-            let values = table.get((i + info.length() as usize)..)
+            let values = table
+                .get((i + info.length() as usize)..)
                 .unwrap_or_default()
                 .split(|&b| b == 0)
                 .filter_map(|s| std::str::from_utf8(s).ok())

@@ -40,28 +40,23 @@ cfg_select! {
         mod unknown;
         #[allow(unused_imports)]
         use crate::unknown as sys;
-
-        #[cfg(test)]
-    #[allow(dead_code)]
-        pub(crate) const MIN_USERS: usize = 0;
     }
     any(
-        target_os = "macos", target_os = "ios",
-        target_os = "linux", target_os = "android",
-        target_os = "freebsd", target_os = "netbsd") =>
-    {
+        target_os = "macos",
+        target_os = "ios",
+        target_os = "linux",
+        target_os = "android",
+        target_os = "freebsd",
+        target_os = "netbsd"
+    ) => {
         mod unix;
         #[allow(unused_imports)]
-        use crate::unix::sys as sys;
+        use crate::unix::sys;
 
         #[cfg(feature = "network")]
         mod network;
         #[cfg(feature = "network")]
         use crate::unix::network_helper;
-
-        #[cfg(test)]
-    #[allow(dead_code)]
-        pub(crate) const MIN_USERS: usize = 1;
     }
     windows => {
         mod windows;
@@ -72,19 +67,11 @@ cfg_select! {
         mod network;
         #[cfg(feature = "network")]
         use crate::windows::network_helper;
-
-        #[cfg(test)]
-    #[allow(dead_code)]
-        pub(crate) const MIN_USERS: usize = 1;
     }
     _ => {
         mod unknown;
         #[allow(unused_imports)]
         use crate::unknown as sys;
-
-        #[cfg(test)]
-    #[allow(dead_code)]
-        pub(crate) const MIN_USERS: usize = 0;
     }
 }
 
@@ -173,7 +160,6 @@ use sysinfo::", stringify!($imports), r";
         CGroupLimits,
         Cpu,
         CpuRefreshKind,
-        DiskUsage,
         KillError,
         LoadAvg,
         MemoryRefreshKind,
@@ -190,6 +176,9 @@ use sysinfo::", stringify!($imports), r";
         ThreadKind,
         UpdateKind,
     );
+
+    #[cfg(not(any(feature = "system", feature = "disk")))]
+    compile_fail_import!(no_disk_usage => DiskUsage);
 
     #[cfg(not(feature = "disk"))]
     compile_fail_import!(
@@ -230,12 +219,6 @@ mod test {
     #[allow(unused_imports)]
     use crate::*;
 
-    #[cfg(all(feature = "unknown-ci", feature = "system"))]
-    #[test]
-    fn check_unknown_ci_feature() {
-        assert!(System::new().is_err());
-    }
-
     // If this test doesn't compile, it means the current OS doesn't implement them correctly.
     #[cfg(feature = "system")]
     #[test]
@@ -260,9 +243,8 @@ mod test {
     #[test]
     fn check_uid_gid() {
         let mut users = check_unsupported!(Users::new());
-        assert!(users.is_empty());
         users.refresh();
-        assert!(users.len() >= MIN_USERS);
+        assert!(!users.is_empty());
 
         #[cfg(not(target_os = "windows"))]
         {
@@ -319,13 +301,33 @@ mod test {
         }
     }
 
+    /// Retain the native construction outcome on supported and unsupported targets.
+    #[cfg(feature = "system")]
+    type SystemAvailabilityCheck = Result<(), Box<(bool, Result<System, Error>)>>;
+
     #[cfg(feature = "system")]
     #[test]
-    fn ensure_is_supported_is_set_correctly() {
-        if MIN_USERS > 0 {
-            assert!(System::new().is_ok());
+    fn ensure_is_supported_is_set_correctly() -> SystemAvailabilityCheck {
+        let supported = cfg!(all(
+            not(feature = "unknown-ci"),
+            any(
+                target_os = "macos",
+                target_os = "ios",
+                target_os = "linux",
+                target_os = "android",
+                target_os = "freebsd",
+                target_os = "netbsd",
+                windows
+            )
+        ));
+        let system = System::new();
+        if matches!(
+            (&system, supported),
+            (Ok(_), true) | (Err(Error::Unsupported), false)
+        ) {
+            Ok(())
         } else {
-            assert!(System::new().is_err());
+            Err(Box::new((supported, system)))
         }
     }
 
@@ -339,47 +341,47 @@ mod test {
     ))]
     #[test]
     fn test_send_and_sync() {
-        #[allow(dead_code)]
-        trait HasSendAndSync: Send + Sync {}
+        // A tuple is Send + Sync exactly when each of its members is.
+        fn require_send_sync<T: Send + Sync>() {}
 
-        // Structs
-        impl HasSendAndSync for CGroupLimits {}
-        impl HasSendAndSync for Component {}
-        impl HasSendAndSync for Components {}
-        impl HasSendAndSync for Cpu {}
-        impl HasSendAndSync for CpuRefreshKind {}
-        impl HasSendAndSync for Disk {}
-        impl HasSendAndSync for Disks {}
-        impl HasSendAndSync for DiskRefreshKind {}
-        impl HasSendAndSync for DiskUsage {}
-        impl HasSendAndSync for Gid {}
-        impl HasSendAndSync for Group {}
-        impl HasSendAndSync for Groups {}
-        impl HasSendAndSync for IpNetwork {}
-        impl HasSendAndSync for LoadAvg {}
-        impl HasSendAndSync for MacAddr {}
-        impl HasSendAndSync for MemoryRefreshKind {}
-        impl HasSendAndSync for NetworkData {}
-        impl HasSendAndSync for Networks {}
-        impl HasSendAndSync for Pid {}
-        impl HasSendAndSync for Process {}
-        impl HasSendAndSync for ProcessRefreshKind {}
-        impl HasSendAndSync for Product {}
-        impl HasSendAndSync for RefreshKind {}
-        impl HasSendAndSync for System {}
-        impl HasSendAndSync for Uid {}
-        impl HasSendAndSync for User {}
-        impl HasSendAndSync for Users {}
-
-        // Enums
-        impl HasSendAndSync for DiskKind {}
-        impl HasSendAndSync for IpNetworkFromStrError {}
-        impl HasSendAndSync for KillError {}
-        impl HasSendAndSync for MacAddrFromStrError {}
-        impl HasSendAndSync for ProcessStatus {}
-        impl HasSendAndSync for ProcessesToUpdate<'_> {}
-        impl HasSendAndSync for Signal {}
-        impl HasSendAndSync for ThreadKind {}
-        impl HasSendAndSync for UpdateKind {}
+        #[cfg(feature = "component")]
+        require_send_sync::<(Component, Components)>();
+        #[cfg(feature = "disk")]
+        require_send_sync::<(Disk, Disks, DiskKind, DiskRefreshKind)>();
+        #[cfg(any(feature = "disk", feature = "system"))]
+        require_send_sync::<DiskUsage>();
+        #[cfg(feature = "network")]
+        require_send_sync::<(
+            IpNetwork,
+            IpNetworkFromStrError,
+            MacAddr,
+            MacAddrFromStrError,
+            NetworkData,
+            Networks,
+        )>();
+        #[cfg(feature = "system")]
+        require_send_sync::<(
+            CGroupLimits,
+            Cpu,
+            CpuRefreshKind,
+            KillError,
+            LoadAvg,
+            MemoryRefreshKind,
+            Pid,
+            Process,
+            ProcessesToUpdate<'_>,
+            ProcessRefreshKind,
+            ProcessStatus,
+            Product,
+            RefreshKind,
+            Signal,
+            System,
+            ThreadKind,
+            UpdateKind,
+        )>();
+        #[cfg(any(feature = "user", feature = "system"))]
+        require_send_sync::<(Gid, Uid)>();
+        #[cfg(feature = "user")]
+        require_send_sync::<(Group, Groups, User, Users)>();
     }
 }

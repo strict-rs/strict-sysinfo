@@ -59,8 +59,8 @@ cfg_select! {
         mod users;
 
         pub(crate) use self::groups::{get_groups, new_groups};
-        pub(crate) use self::users::{get_users, new_users};
         pub(crate) use self::users::UserInner;
+        pub(crate) use self::users::{get_users, new_users};
     }
     _ => {}
 }
